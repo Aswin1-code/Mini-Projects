@@ -17,14 +17,14 @@ WebServer server(80);
 // ============================================================
 
 // LEDs
-const int LED1_PIN = 33;
-const int LED2_PIN = 32;
+const int LED1_PIN = 26;
+const int LED2_PIN = 27;
 
 // IMPORTANT:
 // GPIO34 and GPIO35 are INPUT ONLY on classic ESP32.
 // Therefore LED3/LED4 are moved to GPIO26/27.
-const int LED3_PIN = 26;
-const int LED4_PIN = 27;
+const int LED3_PIN = 32;
+const int LED4_PIN = 33;
 
 const int LED_PINS[4] = {
   LED1_PIN,
@@ -35,17 +35,17 @@ const int LED_PINS[4] = {
 
 
 // Buttons
-const int BUTTON1_PIN = 17;
-const int BUTTON2_PIN = 5;
-const int BUTTON3_PIN = 18;
-const int BUTTON4_PIN = 19;
+const int BUTTON1_PIN = 13;
+const int BUTTON2_PIN = 14;
+const int BUTTON3_PIN = 19;
+const int BUTTON4_PIN = 23;
 
-const int ENTER_BUTTON_PIN = 21;
-const int RESET_BUTTON_PIN = 22;
+const int ENTER_BUTTON_PIN = 4;
+const int RESET_BUTTON_PIN = 15;
 
 // Simulates the Alarm OFF switch.
 // Later this will be connected to the real Alarm module.
-const int ALARM_OFF_PIN = 16;
+const int ALARM_OFF_PIN = 18;
 
 // Buzzer
 const int BUZZER_PIN = 25;

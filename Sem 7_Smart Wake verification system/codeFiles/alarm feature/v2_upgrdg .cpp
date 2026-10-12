@@ -9,13 +9,13 @@
 //                    PIN CONFIGURATION
 // ============================================================
 
-const int I2C_SDA = 27;
-const int I2C_SCL = 26;
+const int I2C_SDA = 21;
+const int I2C_SCL = 22;
 
 const int BUZZER_PIN = 25;
 const int LED_PIN = 33;
 
-const int ALARM_OFF_PIN = 32;
+const int ALARM_OFF_PIN = 18;
 
 
 // ============================================================
@@ -49,7 +49,7 @@ const char* password = "hello123";
 // -------------------- STAGE 1 --------------------
 
 const unsigned long STAGE_1_DURATION_MS =
-    3UL * 60UL * 1000UL;       // 3 minutes
+    1UL * 60UL * 1000UL;       // 3 minutes
 
 const int STAGE_1_BUZZER_LEVEL =
     50;                        // 0 - 255
@@ -58,7 +58,7 @@ const int STAGE_1_BUZZER_LEVEL =
 // -------------------- STAGE 2 --------------------
 
 const unsigned long STAGE_2_DURATION_MS =
-    3UL * 60UL * 1000UL;       // 3 minutes
+    1UL * 60UL * 1000UL;       // 3 minutes
 
 const int STAGE_2_BUZZER_LEVEL =
     100;                       // 0 - 255
@@ -67,7 +67,7 @@ const int STAGE_2_BUZZER_LEVEL =
 // -------------------- STAGE 3 --------------------
 
 const unsigned long STAGE_3_DURATION_MS =
-    3UL * 60UL * 1000UL;       // 3 minutes
+    1UL * 60UL * 1000UL;       // 3 minutes
 
 const int STAGE_3_BUZZER_LEVEL =
     180;                       // 0 - 255
@@ -76,7 +76,7 @@ const int STAGE_3_BUZZER_LEVEL =
 // -------------------- STAGE 4 --------------------
 
 const unsigned long STAGE_4_DURATION_MS =
-    3UL * 60UL * 1000UL;       // Not used
+    1UL * 60UL * 1000UL;       // Not used
 
 const int STAGE_4_BUZZER_LEVEL =
     255;                       // 0 - 255
@@ -100,7 +100,7 @@ const int STAGE_4_BUZZER_LEVEL =
 const unsigned long STAGE_1_BEEP_INTERVAL_MS = 1000;
 const unsigned long STAGE_2_BEEP_INTERVAL_MS = 500;
 const unsigned long STAGE_3_BEEP_INTERVAL_MS = 250;
-const unsigned long STAGE_4_BEEP_INTERVAL_MS = 120;
+const unsigned long STAGE_4_BEEP_INTERVAL_MS = 170;
 
 
 // ============================================================

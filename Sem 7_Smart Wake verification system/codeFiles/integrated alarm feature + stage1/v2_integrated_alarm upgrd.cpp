@@ -1,0 +1,3371 @@
+#include <Arduino.h>
+#include <Wire.h>
+#include <WiFi.h>
+#include <WebServer.h>
+#include <RTClib.h>
+#include <Preferences.h>
+
+// ============================================================
+//                    PIN CONFIGURATION
+// ============================================================
+
+const int I2C_SDA = 21;
+const int I2C_SCL = 22;
+
+const int BUZZER_PIN = 25;
+const int LED_PIN = 33;
+
+const int ALARM_OFF_PIN = 18;
+
+
+// ============================================================
+//                    WIFI CONFIGURATION
+// ============================================================
+
+const char* ssid = "smartAlarm";
+const char* password = "hello123";
+
+
+// ============================================================
+//                 ALARM STAGE CONFIGURATION
+// ============================================================
+//
+// Modify these values whenever you want.
+//
+// Duration:
+//     3UL * 60UL * 1000UL = 3 minutes
+//
+// Buzzer level:
+//     0   = OFF
+//     50  = low
+//     128 = medium
+//     255 = maximum
+//
+// Stage 4 duration is ignored because Stage 4
+// continues indefinitely until the OFF switch is activated.
+// ============================================================
+
+
+// -------------------- ALARM PATTERN 1 --------------------
+// First 3 minutes
+//
+// Pattern 1 = SINGLE
+// HIGH -> 100 ms -> LOW -> 100 ms -> repeat
+
+const unsigned long STAGE_1_DURATION_MS =
+    3UL * 60UL * 1000UL;       // 3 minutes
+
+const int STAGE_1_BUZZER_LEVEL =
+    50;                        // 0 - 255
+
+
+// -------------------- ALARM PATTERN 2 --------------------
+// Next 2 minutes
+//
+// Pattern 2 = DOUBLE
+// HIGH -> 100 ms -> LOW -> 100 ms -> HIGH
+// -> 300 ms -> LOW -> repeat
+
+const unsigned long STAGE_2_DURATION_MS =
+    2UL * 60UL * 1000UL;       // 2 minutes
+
+const int STAGE_2_BUZZER_LEVEL =
+    100;                       // 0 - 255
+
+
+// -------------------- ALARM PATTERN 3 --------------------
+// From 5 minutes onward, until OFF is pressed
+//
+// Pattern 3 = TRIPLE / HATTRICK
+// HIGH -> 100 ms -> LOW -> 100 ms -> HIGH
+// -> 100 ms -> LOW -> 100 ms -> HIGH
+// -> 300 ms -> LOW -> repeat
+//
+// Stage 3 duration is intentionally ignored.
+
+const unsigned long STAGE_3_DURATION_MS =
+    0;                         // Not used
+
+const int STAGE_3_BUZZER_LEVEL =
+    180;                       // 0 - 255
+
+
+// -------------------- LEGACY STAGE 4 --------------------
+// Kept so the original configuration structure remains intact.
+// It is not used by the new 3-pattern alarm.
+
+const unsigned long STAGE_4_DURATION_MS =
+    0;                         // Not used
+
+const int STAGE_4_BUZZER_LEVEL =
+    255;                       // Not used
+
+
+// ============================================================
+//                 BUZZER PATTERN CONFIGURATION
+// ============================================================
+//
+// All patterns use:
+//
+//     SHORT_DELAY_MS = 100 ms
+//     LONG_DELAY_MS  = 300 ms
+//
+// Pattern 1 = SINGLE
+//     ON 100 ms
+//     OFF 100 ms
+//
+// Pattern 2 = DOUBLE
+//     ON 100 ms
+//     OFF 100 ms
+//     ON 100 ms
+//     OFF 300 ms
+//
+// Pattern 3 = TRIPLE / HATTRICK
+//     ON 100 ms
+//     OFF 100 ms
+//     ON 100 ms
+//     OFF 100 ms
+//     ON 100 ms
+//     OFF 300 ms
+//
+// The patterns continue until the physical OFF switch is pressed.
+
+const unsigned long BUZZER_SHORT_DELAY_MS = 100;
+const unsigned long BUZZER_LONG_DELAY_MS  = 300;
+
+
+
+// ============================================================
+//                 STAGE 1 CONFIGURATION
+// ============================================================
+//
+// Stage 1 starts when the physical Alarm OFF switch is activated.
+// The switch only silences the current alarm; it does NOT prove
+// that the user is awake.
+//
+// Change the settings below when you want to tune Stage 1.
+//
+
+const int STAGE1_REQUIRED_CONSECUTIVE_SUCCESS = 5;
+
+const int STAGE1_SEQUENCE_LENGTH = 4;
+
+const unsigned long STAGE1_SEQUENCE_LED_ON_MS  = 700;
+const unsigned long STAGE1_SEQUENCE_LED_OFF_MS = 300;
+
+const unsigned long STAGE1_BACKGROUND_HIGH_MS = 200;
+const unsigned long STAGE1_BACKGROUND_LOW_MS  = 2000;
+
+// Delay between silencing the alarm and starting Stage 1.
+const unsigned long ALARM_TO_STAGE1_DELAY_MS = 2000;
+
+const unsigned long STAGE1_INACTIVITY_GRACE_MS = 5000;
+
+const unsigned long STAGE1_FAST_ALERT_HIGH_MS = 120;
+const unsigned long STAGE1_FAST_ALERT_LOW_MS  = 120;
+
+const unsigned long STAGE1_WRONG_WARNING_ON_MS  = 500;
+const unsigned long STAGE1_WRONG_WARNING_OFF_MS = 500;
+const int STAGE1_WRONG_WARNING_FLASHES = 3;
+
+const unsigned long STAGE1_SUCCESS_LED_DELAY_MS = 500;
+const int STAGE1_SUCCESS_SWEEP_REPEATS = 2;
+
+
+// ------------------------------------------------------------
+// STAGE 1 PIN CONFIGURATION
+// ------------------------------------------------------------
+// Existing alarm pins are preserved.
+//
+// LED1 -> GPIO26
+// LED2 -> GPIO27
+// LED3 -> GPIO32
+// LED4 -> GPIO33
+//
+// BTN1 -> GPIO4
+// BTN2 -> GPIO13
+// BTN3 -> GPIO14
+// BTN4 -> GPIO16
+// ENTER -> GPIO17
+// RESET -> GPIO19
+//
+// Buzzer remains GPIO25.
+// Alarm OFF remains GPIO18.
+// DS3231 remains SDA 21 / SCL 22.
+//
+
+const int STAGE1_LED1_PIN = 26;
+const int STAGE1_LED2_PIN = 27;
+const int STAGE1_LED3_PIN = 32;
+const int STAGE1_LED4_PIN = 33;
+
+const int STAGE1_BTN1_PIN = 13;
+const int STAGE1_BTN2_PIN = 14;
+const int STAGE1_BTN3_PIN = 19;
+const int STAGE1_BTN4_PIN = 23;
+const int STAGE1_ENTER_PIN = 4;
+const int STAGE1_RESET_PIN = 15;
+
+const int STAGE1_LED_PINS[4] = {
+  STAGE1_LED1_PIN,
+  STAGE1_LED2_PIN,
+  STAGE1_LED3_PIN,
+  STAGE1_LED4_PIN
+};
+
+const int STAGE1_BUTTON_PINS[4] = {
+  STAGE1_BTN1_PIN,
+  STAGE1_BTN2_PIN,
+  STAGE1_BTN3_PIN,
+  STAGE1_BTN4_PIN
+};
+
+const unsigned long STAGE1_BUTTON_DEBOUNCE_MS = 50;
+
+
+// ============================================================
+//                 STAGE 1 STATE MACHINE
+// ============================================================
+
+enum Stage1State {
+  STAGE1_IDLE,
+  STAGE1_PLAYING_SEQUENCE,
+  STAGE1_WAITING_INPUT,
+  STAGE1_WRONG_WARNING,
+  STAGE1_SUCCESS_SWEEP,
+  STAGE1_COMPLETE
+};
+
+Stage1State stage1State = STAGE1_IDLE;
+
+int stage1Sequence[STAGE1_SEQUENCE_LENGTH];
+int stage1UserInput[STAGE1_SEQUENCE_LENGTH];
+
+int stage1InputCount = 0;
+int stage1ConsecutiveSuccess = 0;
+int stage1Round = 0;
+int stage1TotalFailures = 0;
+
+int stage1PlaybackIndex = 0;
+unsigned long stage1StateStartedMillis = 0;
+unsigned long stage1InactivityStartedMillis = 0;
+
+bool stage1FastAlert = false;
+bool stage1BuzzerOn = false;
+unsigned long stage1BuzzerChangedMillis = 0;
+
+int stage1WarningFlashCount = 0;
+bool stage1WarningLEDOn = false;
+
+int stage1SweepIndex = 0;
+int stage1SweepPosition = 0;
+int stage1SweepRepeatCount = 0;
+
+int stage1CurrentGlowingLED = -1;
+bool stage1Complete = false;
+
+// Short quiet transition between Alarm OFF and Stage 1.
+bool stage1StartPending = false;
+unsigned long stage1StartPendingMillis = 0;
+
+
+// Button debounce state:
+// index 0..3 = BTN1..BTN4
+// index 4 = ENTER
+// index 5 = RESET
+
+int stage1LastRawButtonState[6] = {
+  HIGH, HIGH, HIGH, HIGH, HIGH, HIGH
+};
+
+int stage1StableButtonState[6] = {
+  HIGH, HIGH, HIGH, HIGH, HIGH, HIGH
+};
+
+unsigned long stage1ButtonChangedMillis[6] = {
+  0, 0, 0, 0, 0, 0
+};
+
+
+// ============================================================
+//                 STAGE 1 FUNCTION DECLARATIONS
+// ============================================================
+
+void setupStage1Hardware();
+void startStage1();
+void updateStage1StartDelay();
+void updateStage1();
+
+void generateStage1Sequence();
+void playStage1Sequence();
+void beginStage1InputPhase();
+
+void handleStage1Button(int buttonIndex);
+void handleStage1Enter();
+void handleStage1Reset();
+
+void checkStage1Inactivity();
+void startStage1FastAlert();
+void stopStage1FastAlert();
+
+void startStage1BackgroundBuzzer();
+void updateStage1Buzzer();
+void stage1BuzzerTurnOn();
+void stage1BuzzerTurnOff();
+
+void startStage1WrongWarning();
+void updateStage1WrongWarning();
+
+void startStage1SuccessSweep();
+void updateStage1SuccessSweep();
+
+void completeStage1();
+
+void stage1AllLEDsOff();
+void stage1SetLED(int index, bool state);
+void stage1ShowOnlyLED(int index);
+
+bool stage1ReadButtonPressed(int index);
+void resetStage1Input();
+
+String getStage1StateText();
+String getStage1BuzzerText();
+String getStage1InputText();
+String getStage1ProgressText();
+
+
+// ============================================================
+//                 GENERAL CONFIGURATION
+// ============================================================
+
+const int TOTAL_ALARM_STAGES = 3;
+
+const int MAX_ALARMS = 10;
+
+
+// ============================================================
+//                 BUZZER PWM CONFIGURATION
+// ============================================================
+
+const int BUZZER_PWM_FREQUENCY = 2000;
+const int BUZZER_PWM_RESOLUTION = 8;
+
+
+// ============================================================
+//                 SWITCH CONFIGURATION
+// ============================================================
+//
+// The OFF switch is a normally-ON / NC switch.
+//
+// Normal condition:
+//     GPIO18 = LOW
+//
+// Switch activated:
+//     GPIO18 = HIGH
+//
+// Therefore:
+//     HIGH = Alarm OFF requested
+// ============================================================
+
+const int ALARM_OFF_ACTIVE_STATE = HIGH;
+
+
+// Non-blocking debounce time
+const unsigned long SWITCH_DEBOUNCE_MS = 50;
+
+
+// ============================================================
+//                 HARDWARE OBJECTS
+// ============================================================
+
+RTC_DS3231 rtc;
+WebServer server(80);
+Preferences preferences;
+
+
+// ============================================================
+//                 ALARM DATA STRUCTURE
+// ============================================================
+
+struct Alarm {
+
+  int hour;
+  int minute;
+
+  bool enabled;
+  bool daily;
+
+  int lastTriggeredYear;
+  int lastTriggeredMonth;
+  int lastTriggeredDay;
+};
+
+
+// ============================================================
+//                 ALARM STATES
+// ============================================================
+
+enum AlarmState {
+
+  ALARM_IDLE,
+  ALARM_RINGING,
+  ALARM_ESCALATED,
+  ALARM_DISMISSED
+};
+
+
+// ============================================================
+//                 GLOBAL VARIABLES
+// ============================================================
+
+Alarm alarms[MAX_ALARMS];
+
+AlarmState alarmState = ALARM_IDLE;
+
+int activeAlarmIndex = -1;
+
+int currentAlarmStage = 1;
+
+unsigned long alarmStageStartedMillis = 0;
+
+unsigned long lastBuzzerPatternMillis = 0;
+
+// Current position inside the active buzzer pattern.
+int buzzerPatternStep = 0;
+
+
+// ============================================================
+//                 SWITCH DEBOUNCE VARIABLES
+// ============================================================
+
+int lastRawSwitchState = LOW;
+
+int stableSwitchState = LOW;
+
+unsigned long switchChangedMillis = 0;
+
+
+// ============================================================
+//                 FUNCTION DECLARATIONS
+// ============================================================
+
+void loadAlarms();
+void saveAlarm(int index);
+void clearAlarm(int index);
+
+void checkScheduledAlarms();
+void startAlarm(int index);
+void stopAlarmOutput();
+void dismissAlarm();
+
+void updateAlarmStage();
+void updateAlarmOutput();
+
+void updateOffSwitch();
+
+void setBuzzerLevel(int level);
+void buzzerOn(int level);
+void buzzerOff();
+
+void handleRoot();
+void handleData();
+void handleSetRTC();
+
+void handleAddAlarm();
+void handleDeleteAlarm();
+void handleToggleAlarm();
+
+String twoDigits(int value);
+
+unsigned long getCurrentStageDuration();
+int getCurrentStageBuzzerLevel();
+int getCurrentBuzzerPulseCount();
+unsigned long getCurrentBuzzerStepDuration();
+void resetBuzzerPattern();
+
+
+// ============================================================
+//                         SETUP
+// ============================================================
+
+void setup() {
+
+  Serial.begin(115200);
+
+  delay(500);
+
+  randomSeed(esp_random());
+
+  Serial.println();
+  Serial.println("======================================");
+  Serial.println("       SMART ALARM SYSTEM");
+  Serial.println("======================================");
+
+
+  // ----------------------------------------------------------
+  // I2C
+  // ----------------------------------------------------------
+
+  Wire.begin(I2C_SDA, I2C_SCL);
+
+  if (!rtc.begin()) {
+
+    Serial.println("ERROR: DS3231 not found!");
+
+  } else {
+
+    Serial.println("DS3231 detected.");
+
+    if (rtc.lostPower()) {
+
+      Serial.println("WARNING: RTC lost power.");
+      Serial.println("RTC needs synchronization.");
+
+    }
+  }
+
+
+  // ----------------------------------------------------------
+  // LED
+  // ----------------------------------------------------------
+
+  pinMode(LED_PIN, OUTPUT);
+
+  digitalWrite(LED_PIN, LOW);
+
+
+  // ----------------------------------------------------------
+  // STAGE 1 HARDWARE
+  // ----------------------------------------------------------
+
+  setupStage1Hardware();
+
+
+  // ----------------------------------------------------------
+  // ALARM OFF SWITCH
+  // ----------------------------------------------------------
+  //
+  // Internal pull-up is enabled.
+  //
+  // Normally-ON NC switch:
+  //
+  // GPIO18 ---- switch ---- GND
+  //
+  // Normal:
+  // switch closed → LOW
+  //
+  // Activated:
+  // switch open → HIGH
+  //
+
+  pinMode(ALARM_OFF_PIN, INPUT_PULLUP);
+
+  lastRawSwitchState = digitalRead(ALARM_OFF_PIN);
+  stableSwitchState = lastRawSwitchState;
+
+  switchChangedMillis = millis();
+
+
+  // ----------------------------------------------------------
+  // BUZZER PWM
+  // ----------------------------------------------------------
+
+  if (!ledcAttach(
+        BUZZER_PIN,
+        BUZZER_PWM_FREQUENCY,
+        BUZZER_PWM_RESOLUTION)) {
+
+    Serial.println("ERROR: Failed to attach buzzer PWM.");
+
+  } else {
+
+    Serial.println("Buzzer PWM ready.");
+  }
+
+  buzzerOff();
+
+
+  // ----------------------------------------------------------
+  // LOAD STORED ALARMS
+  // ----------------------------------------------------------
+
+  loadAlarms();
+
+
+  // ----------------------------------------------------------
+  // WIFI ACCESS POINT
+  // ----------------------------------------------------------
+
+  WiFi.mode(WIFI_AP);
+
+  WiFi.softAP(ssid, password);
+
+  Serial.println();
+  Serial.println("WiFi Access Point started.");
+
+  Serial.print("SSID: ");
+  Serial.println(ssid);
+
+  Serial.print("IP Address: ");
+  Serial.println(WiFi.softAPIP());
+
+
+  // ----------------------------------------------------------
+  // WEB SERVER ROUTES
+  // ----------------------------------------------------------
+
+  server.on("/", handleRoot);
+
+  server.on("/data", handleData);
+
+  server.on("/set-rtc", HTTP_GET, handleSetRTC);
+
+  server.on("/add-alarm", HTTP_GET, handleAddAlarm);
+
+  server.on("/delete-alarm", HTTP_GET, handleDeleteAlarm);
+
+  server.on("/toggle-alarm", HTTP_GET, handleToggleAlarm);
+
+
+  server.begin();
+
+  Serial.println("Web server started.");
+
+  Serial.println("======================================");
+  Serial.println("SYSTEM READY");
+  Serial.println("======================================");
+}
+
+
+// ============================================================
+//                         LOOP
+// ============================================================
+
+void loop() {
+
+  server.handleClient();
+
+
+  // ----------------------------------------------------------
+  // Check scheduled alarms
+  // ----------------------------------------------------------
+
+  checkScheduledAlarms();
+
+
+  // ----------------------------------------------------------
+  // Update physical OFF switch
+  // ----------------------------------------------------------
+
+  updateOffSwitch();
+
+
+  // ----------------------------------------------------------
+  // If alarm is active, update stage
+  // ----------------------------------------------------------
+
+  if (alarmState == ALARM_RINGING ||
+      alarmState == ALARM_ESCALATED) {
+
+    updateAlarmStage();
+
+    updateAlarmOutput();
+  }
+
+
+  // ----------------------------------------------------------
+  // Stage 1 wake-verification challenge
+  // ----------------------------------------------------------
+
+  if (stage1StartPending) {
+    updateStage1StartDelay();
+  }
+
+  if (stage1State != STAGE1_IDLE &&
+      stage1State != STAGE1_COMPLETE) {
+
+    updateStage1();
+  }
+}
+
+
+// ============================================================
+//                 ALARM STORAGE
+// ============================================================
+
+void loadAlarms() {
+
+  preferences.begin("alarms", true);
+
+  for (int i = 0; i < MAX_ALARMS; i++) {
+
+    String prefix = "a" + String(i) + "_";
+
+    alarms[i].hour =
+        preferences.getInt((prefix + "hour").c_str(), -1);
+
+    alarms[i].minute =
+        preferences.getInt((prefix + "min").c_str(), -1);
+
+    alarms[i].enabled =
+        preferences.getBool((prefix + "en").c_str(), false);
+
+    alarms[i].daily =
+        preferences.getBool((prefix + "daily").c_str(), true);
+
+    alarms[i].lastTriggeredYear =
+        preferences.getInt((prefix + "ly").c_str(), 0);
+
+    alarms[i].lastTriggeredMonth =
+        preferences.getInt((prefix + "lm").c_str(), 0);
+
+    alarms[i].lastTriggeredDay =
+        preferences.getInt((prefix + "ld").c_str(), 0);
+  }
+
+  preferences.end();
+
+
+  Serial.println("Stored alarms loaded.");
+
+  for (int i = 0; i < MAX_ALARMS; i++) {
+
+    if (alarms[i].hour >= 0) {
+
+      Serial.print("Alarm ");
+      Serial.print(i);
+      Serial.print(": ");
+
+      Serial.print(twoDigits(alarms[i].hour));
+      Serial.print(":");
+      Serial.print(twoDigits(alarms[i].minute));
+
+      Serial.print("  ");
+
+      Serial.print(
+          alarms[i].daily ? "Daily" : "One-Time"
+      );
+
+      Serial.print("  ");
+
+      Serial.println(
+          alarms[i].enabled ? "ON" : "OFF"
+      );
+    }
+  }
+}
+
+
+// ============================================================
+//                 SAVE ONE ALARM
+// ============================================================
+
+void saveAlarm(int index) {
+
+  if (index < 0 || index >= MAX_ALARMS) {
+    return;
+  }
+
+  preferences.begin("alarms", false);
+
+  String prefix = "a" + String(index) + "_";
+
+  preferences.putInt(
+      (prefix + "hour").c_str(),
+      alarms[index].hour
+  );
+
+  preferences.putInt(
+      (prefix + "min").c_str(),
+      alarms[index].minute
+  );
+
+  preferences.putBool(
+      (prefix + "en").c_str(),
+      alarms[index].enabled
+  );
+
+  preferences.putBool(
+      (prefix + "daily").c_str(),
+      alarms[index].daily
+  );
+
+  preferences.putInt(
+      (prefix + "ly").c_str(),
+      alarms[index].lastTriggeredYear
+  );
+
+  preferences.putInt(
+      (prefix + "lm").c_str(),
+      alarms[index].lastTriggeredMonth
+  );
+
+  preferences.putInt(
+      (prefix + "ld").c_str(),
+      alarms[index].lastTriggeredDay
+  );
+
+  preferences.end();
+}
+
+
+// ============================================================
+//                 CLEAR ONE ALARM
+// ============================================================
+
+void clearAlarm(int index) {
+
+  if (index < 0 || index >= MAX_ALARMS) {
+    return;
+  }
+
+  alarms[index].hour = -1;
+  alarms[index].minute = -1;
+
+  alarms[index].enabled = false;
+  alarms[index].daily = true;
+
+  alarms[index].lastTriggeredYear = 0;
+  alarms[index].lastTriggeredMonth = 0;
+  alarms[index].lastTriggeredDay = 0;
+
+  saveAlarm(index);
+}
+
+
+// ============================================================
+//                 CHECK SCHEDULED ALARMS
+// ============================================================
+
+void checkScheduledAlarms() {
+
+  if (alarmState == ALARM_RINGING ||
+      alarmState == ALARM_ESCALATED) {
+
+    return;
+  }
+
+
+  DateTime now = rtc.now();
+
+
+  for (int i = 0; i < MAX_ALARMS; i++) {
+
+    if (!alarms[i].enabled) {
+      continue;
+    }
+
+    if (alarms[i].hour < 0) {
+      continue;
+    }
+
+
+    if (now.hour() != alarms[i].hour) {
+      continue;
+    }
+
+    if (now.minute() != alarms[i].minute) {
+      continue;
+    }
+
+
+    // --------------------------------------------------------
+    // Prevent repeated triggering during the same minute/day
+    // --------------------------------------------------------
+
+    if (alarms[i].lastTriggeredYear == now.year() &&
+        alarms[i].lastTriggeredMonth == now.month() &&
+        alarms[i].lastTriggeredDay == now.day()) {
+
+      continue;
+    }
+
+
+    // --------------------------------------------------------
+    // Mark as triggered
+    // --------------------------------------------------------
+
+    alarms[i].lastTriggeredYear = now.year();
+    alarms[i].lastTriggeredMonth = now.month();
+    alarms[i].lastTriggeredDay = now.day();
+
+    saveAlarm(i);
+
+
+    // --------------------------------------------------------
+    // One-time alarm → disable after triggering
+    // --------------------------------------------------------
+
+    if (!alarms[i].daily) {
+
+      alarms[i].enabled = false;
+
+      saveAlarm(i);
+    }
+
+
+    // --------------------------------------------------------
+    // Start alarm
+    // --------------------------------------------------------
+
+    startAlarm(i);
+
+    break;
+  }
+}
+
+
+// ============================================================
+//                 START ALARM
+// ============================================================
+
+void startAlarm(int index) {
+
+  // A new scheduled alarm starts a new wake-verification cycle.
+  stage1State = STAGE1_IDLE;
+  stage1Complete = false;
+  stage1StartPending = false;
+  stage1FastAlert = false;
+  stage1BuzzerTurnOff();
+  stage1AllLEDsOff();
+
+  activeAlarmIndex = index;
+
+  currentAlarmStage = 1;
+
+  alarmStageStartedMillis = millis();
+
+  resetBuzzerPattern();
+
+  alarmState = ALARM_RINGING;
+
+
+  Serial.println();
+  Serial.println("======================================");
+  Serial.println("ALARM STARTED");
+  Serial.println("Stage 1");
+  Serial.println("======================================");
+}
+
+
+// ============================================================
+//                 UPDATE ALARM STAGE
+// ============================================================
+
+void updateAlarmStage() {
+
+  // Pattern 3 continues indefinitely until the OFF switch.
+  if (currentAlarmStage >= TOTAL_ALARM_STAGES) {
+
+    alarmState = ALARM_ESCALATED;
+
+    return;
+  }
+
+
+  unsigned long duration =
+      getCurrentStageDuration();
+
+
+  unsigned long elapsed =
+      millis() - alarmStageStartedMillis;
+
+
+  if (elapsed >= duration) {
+
+    currentAlarmStage++;
+
+    alarmStageStartedMillis = millis();
+
+    resetBuzzerPattern();
+
+    alarmState = ALARM_ESCALATED;
+
+
+    Serial.println();
+    Serial.println("--------------------------------------");
+
+    Serial.print("ALARM ESCALATED TO PATTERN ");
+    Serial.println(currentAlarmStage);
+
+    Serial.print("Buzzer level: ");
+    Serial.println(getCurrentStageBuzzerLevel());
+
+    Serial.println("--------------------------------------");
+  }
+}
+
+
+// ============================================================
+//                 UPDATE ALARM OUTPUT
+// ============================================================
+
+void updateAlarmOutput() {
+
+  unsigned long now = millis();
+
+  unsigned long stepDuration =
+      getCurrentBuzzerStepDuration();
+
+
+  if (now - lastBuzzerPatternMillis >= stepDuration) {
+
+    lastBuzzerPatternMillis = now;
+
+    int pulseCount = getCurrentBuzzerPulseCount();
+
+    buzzerPatternStep++;
+
+    int totalSteps = pulseCount * 2;
+
+    if (buzzerPatternStep >= totalSteps) {
+
+      buzzerPatternStep = 0;
+    }
+
+
+    // Even step = HIGH / buzzer ON
+    // Odd step  = LOW / buzzer OFF
+
+    if ((buzzerPatternStep % 2) == 0) {
+
+      buzzerOn(getCurrentStageBuzzerLevel());
+
+      digitalWrite(LED_PIN, HIGH);
+
+    } else {
+
+      buzzerOff();
+
+      digitalWrite(LED_PIN, LOW);
+    }
+  }
+}
+
+
+// ============================================================
+//                 RESET BUZZER PATTERN
+// ============================================================
+
+void resetBuzzerPattern() {
+
+  buzzerPatternStep = 0;
+
+  lastBuzzerPatternMillis = millis();
+
+  // Start every new alarm pattern immediately with HIGH.
+  buzzerOn(getCurrentStageBuzzerLevel());
+
+  digitalWrite(LED_PIN, HIGH);
+}
+
+
+// ============================================================
+//                 GET CURRENT STAGE DURATION
+// ============================================================
+
+unsigned long getCurrentStageDuration() {
+
+  switch (currentAlarmStage) {
+
+    case 1:
+      return STAGE_1_DURATION_MS;
+
+    case 2:
+      return STAGE_2_DURATION_MS;
+
+    case 3:
+      // Pattern 3 is indefinite.
+      return 0;
+
+    default:
+      return 0;
+  }
+}
+
+
+// ============================================================
+//                 GET CURRENT STAGE BUZZER LEVEL
+// ============================================================
+
+int getCurrentStageBuzzerLevel() {
+
+  switch (currentAlarmStage) {
+
+    case 1:
+      return STAGE_1_BUZZER_LEVEL;
+
+    case 2:
+      return STAGE_2_BUZZER_LEVEL;
+
+    case 3:
+      return STAGE_3_BUZZER_LEVEL;
+
+    default:
+      return STAGE_3_BUZZER_LEVEL;
+  }
+}
+
+
+// ============================================================
+//                 GET CURRENT BUZZER PULSE COUNT
+// ============================================================
+//
+// Pattern 1 = single
+// Pattern 2 = double
+// Pattern 3 = triple / hattrick
+
+int getCurrentBuzzerPulseCount() {
+
+  switch (currentAlarmStage) {
+
+    case 1:
+      return 1;
+
+    case 2:
+      return 2;
+
+    case 3:
+      return 3;
+
+    default:
+      return 3;
+  }
+}
+
+
+// ============================================================
+//                 GET CURRENT BUZZER STEP DURATION
+// ============================================================
+//
+// Each HIGH/LOW portion is 100 ms.
+// The final LOW portion of each group is 300 ms.
+
+unsigned long getCurrentBuzzerStepDuration() {
+
+  int pulseCount = getCurrentBuzzerPulseCount();
+
+  // Final LOW = longer 300 ms gap between groups.
+  if ((buzzerPatternStep % 2) == 1 &&
+      buzzerPatternStep == (pulseCount * 2 - 1)) {
+
+    return BUZZER_LONG_DELAY_MS;
+  }
+
+  return BUZZER_SHORT_DELAY_MS;
+}
+
+
+// ============================================================
+//                 BUZZER ON
+// ============================================================
+
+void buzzerOn(int level) {
+
+  level = constrain(level, 0, 255);
+
+  ledcWrite(BUZZER_PIN, level);
+}
+
+
+// ============================================================
+//                 BUZZER OFF
+// ============================================================
+
+void buzzerOff() {
+
+  ledcWrite(BUZZER_PIN, 0);
+}
+
+
+// ============================================================
+//                 SET BUZZER LEVEL
+// ============================================================
+
+void setBuzzerLevel(int level) {
+
+  level = constrain(level, 0, 255);
+
+  ledcWrite(BUZZER_PIN, level);
+}
+
+
+// ============================================================
+//                 STOP ALARM OUTPUT
+// ============================================================
+
+void stopAlarmOutput() {
+
+  buzzerOff();
+
+  digitalWrite(LED_PIN, LOW);
+
+  buzzerPatternStep = 0;
+}
+
+
+// ============================================================
+//                 DISMISS ALARM
+// ============================================================
+
+void dismissAlarm() {
+
+  if (alarmState == ALARM_IDLE) {
+    return;
+  }
+
+
+  stopAlarmOutput();
+
+  alarmState = ALARM_DISMISSED;
+
+  activeAlarmIndex = -1;
+
+  currentAlarmStage = 1;
+
+
+  Serial.println();
+  Serial.println("======================================");
+  Serial.println("ALARM DISMISSED");
+  Serial.println("Preparing STAGE 1 wake verification");
+  Serial.print("Transition delay: ");
+  Serial.print(ALARM_TO_STAGE1_DELAY_MS);
+  Serial.println(" ms");
+  Serial.println("======================================");
+
+  // Give a short quiet gap before the cognitive challenge begins.
+  // Stage 1 itself remains idle during this transition.
+  stage1StartPending = true;
+  stage1StartPendingMillis = millis();
+  stage1State = STAGE1_IDLE;
+}
+
+
+// ============================================================
+//                 OFF SWITCH
+// ============================================================
+//
+// Normally-ON NC switch:
+//
+// Normal → LOW
+// Activated → HIGH
+//
+// HIGH means OFF requested.
+// ============================================================
+
+void updateOffSwitch() {
+
+  int rawState = digitalRead(ALARM_OFF_PIN);
+
+
+  // ----------------------------------------------------------
+  // Raw state changed
+  // ----------------------------------------------------------
+
+  if (rawState != lastRawSwitchState) {
+
+    switchChangedMillis = millis();
+
+    lastRawSwitchState = rawState;
+  }
+
+
+  // ----------------------------------------------------------
+  // Wait for stable state
+  // ----------------------------------------------------------
+
+  if ((millis() - switchChangedMillis) >=
+      SWITCH_DEBOUNCE_MS) {
+
+    if (rawState != stableSwitchState) {
+
+      stableSwitchState = rawState;
+
+
+      // ------------------------------------------------------
+      // Switch activated
+      // ------------------------------------------------------
+
+      if (stableSwitchState ==
+          ALARM_OFF_ACTIVE_STATE) {
+
+        if (alarmState == ALARM_RINGING ||
+            alarmState == ALARM_ESCALATED) {
+
+          dismissAlarm();
+        }
+      }
+    }
+  }
+}
+
+
+// ============================================================
+//                 FORMAT TWO DIGITS
+// ============================================================
+
+String twoDigits(int value) {
+
+  if (value < 10) {
+    return "0" + String(value);
+  }
+
+  return String(value);
+}
+
+
+// ============================================================
+//                 WEB DASHBOARD
+// ============================================================
+
+void handleRoot() {
+
+  String html = R"rawliteral(
+
+<!DOCTYPE html>
+
+<html>
+
+<head>
+
+<meta name="viewport"
+      content="width=device-width, initial-scale=1">
+
+<title>Smart Alarm</title>
+
+<style>
+
+body {
+  font-family: Arial, sans-serif;
+  margin: 20px;
+  background: #07111f;
+  color: #eaf2ff;
+}
+
+.container {
+  max-width: 700px;
+  margin: auto;
+}
+
+.card {
+  background: #0d1b2e;
+  padding: 18px;
+  margin-bottom: 15px;
+  border-radius: 12px;
+  border: 1px solid #193452;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.25);
+}
+
+h1 {
+  margin-top: 0;
+  color: #ffffff;
+}
+
+h2 {
+  margin-bottom: 10px;
+  color: #dcecff;
+}
+
+h3 {
+  color: #c8ddf7;
+}
+
+.time {
+  font-size: 42px;
+  font-weight: bold;
+  color: #ffffff;
+}
+
+button {
+  padding: 10px 15px;
+  margin: 4px;
+  cursor: pointer;
+  border: 1px solid #31577f;
+  border-radius: 7px;
+  background: #163452;
+  color: #ffffff;
+}
+
+button:hover {
+  background: #1e486e;
+}
+
+input, select {
+  padding: 8px;
+  margin: 4px;
+  border: 1px solid #31577f;
+  border-radius: 6px;
+  background: #091727;
+  color: #ffffff;
+}
+
+.alarmRow {
+  padding: 10px;
+  border-bottom: 1px solid #27415d;
+}
+
+.status {
+  font-weight: bold;
+  color: #9fd0ff;
+}
+
+</style>
+
+</head>
+
+
+<body>
+
+<div class="container">
+
+<div class="card">
+
+<h1>SMART ALARM</h1>
+
+<h2>RTC</h2>
+
+<div id="rtcTime" class="time">
+--:--:--
+</div>
+
+<p id="rtcStatus">
+Checking...
+</p>
+
+<button onclick="syncRTC()">
+SYNC RTC TO CURRENT TIME
+</button>
+
+</div>
+
+
+<div class="card">
+
+<h2>ALARMS</h2>
+
+<div id="alarmList">
+Loading...
+</div>
+
+<br>
+
+<h3>Add Alarm</h3>
+
+<form onsubmit="addAlarm(); return false;">
+
+Time:
+
+<input
+  type="time"
+  id="alarmTime"
+  required
+>
+
+
+<br>
+
+Repeat:
+
+<select id="alarmRepeat">
+
+<option value="daily">
+Daily
+</option>
+
+<option value="once">
+One Time
+</option>
+
+</select>
+
+<br>
+
+<button type="submit">
+Save Alarm
+</button>
+
+</form>
+
+</div>
+
+
+<div class="card">
+
+<h2>CURRENT STATUS</h2>
+
+<p>
+System:
+<span id="systemStatus"
+      class="status">
+-
+</span>
+</p>
+
+<p>
+Alarm:
+<span id="alarmStatus"
+      class="status">
+-
+</span>
+</p>
+
+<p>
+Stage:
+<span id="alarmStage"
+      class="status">
+-
+</span>
+</p>
+
+<p>
+Buzzer:
+<span id="buzzerStatus"
+      class="status">
+-
+</span>
+</p>
+
+<p>
+Pattern:
+<span id="patternStatus"
+      class="status">
+-
+</span>
+</p>
+
+</div>
+
+
+<div class="card">
+
+<h2>STAGE 1 &mdash; WAKE VERIFICATION</h2>
+
+<p>State: <span id="stage1State" class="status">-</span></p>
+<p>Round: <span id="stage1Round" class="status">-</span></p>
+<p>Consecutive Success: <span id="stage1Success" class="status">-</span></p>
+<p>Current Input: <span id="stage1Input" class="status">-</span></p>
+<p>Progress: <span id="stage1Progress" class="status">-</span></p>
+<p>Failures: <span id="stage1Failures" class="status">-</span></p>
+<p>Buzzer: <span id="stage1Buzzer" class="status">-</span></p>
+
+</div>
+
+</div>
+
+
+<script>
+
+
+function updateData() {
+
+  fetch('/data')
+
+    .then(response => response.json())
+
+    .then(data => {
+
+      document.getElementById(
+        'rtcTime'
+      ).innerText = data.time;
+
+
+      document.getElementById(
+        'rtcStatus'
+      ).innerText = data.rtcStatus;
+
+
+      document.getElementById(
+        'systemStatus'
+      ).innerText = data.system;
+
+
+      document.getElementById(
+        'alarmStatus'
+      ).innerText = data.alarm;
+
+
+      document.getElementById(
+        'alarmStage'
+      ).innerText = data.stage;
+
+
+      document.getElementById(
+        'buzzerStatus'
+      ).innerText = data.buzzer;
+
+      document.getElementById(
+        'patternStatus'
+      ).innerText = data.pattern;
+
+      document.getElementById('stage1State').innerText = data.stage1State;
+      document.getElementById('stage1Round').innerText = data.stage1Round;
+      document.getElementById('stage1Success').innerText = data.stage1Success + " / " + data.stage1Required;
+      document.getElementById('stage1Input').innerText = data.stage1Input;
+      document.getElementById('stage1Progress').innerText = data.stage1Progress;
+      document.getElementById('stage1Failures').innerText = data.stage1Failures;
+      document.getElementById('stage1Buzzer').innerText = data.stage1Buzzer;
+
+
+      let list = "";
+
+      data.alarms.forEach(
+        function(a, index) {
+
+          if (a.hour < 0) {
+            return;
+          }
+
+
+          let time =
+            String(a.hour).padStart(2, '0')
+            + ":"
+            +
+            String(a.minute).padStart(2, '0');
+
+
+          let type =
+            a.daily ? "Daily" : "One Time";
+
+
+          let status =
+            a.enabled ? "ON" : "OFF";
+
+
+          list +=
+            '<div class="alarmRow">'
+            +
+            '<b>' + time + '</b>'
+            +
+            ' &nbsp; '
+            +
+            type
+            +
+            ' &nbsp; '
+            +
+            status
+            +
+            '<br>'
+            +
+            '<button onclick="toggleAlarm('
+            + index +
+            ')">'
+            +
+            (a.enabled ? "Disable" : "Enable")
+            +
+            '</button>'
+            +
+            '<button onclick="deleteAlarm('
+            + index +
+            ')">'
+            +
+            'Delete'
+            +
+            '</button>'
+            +
+            '</div>';
+        }
+      );
+
+
+      if (list === "") {
+
+        list =
+          "<p>No alarms configured.</p>";
+      }
+
+
+      document.getElementById(
+        'alarmList'
+      ).innerHTML = list;
+
+    })
+
+    .catch(error => {
+
+      console.log(error);
+
+    });
+}
+
+
+// ============================================================
+//                 SYNC RTC
+// ============================================================
+
+function syncRTC() {
+
+  const now = new Date();
+
+  const pad =
+    n => String(n).padStart(2, '0');
+
+
+  const time =
+    pad(now.getHours())
+    + ":"
+    + pad(now.getMinutes())
+    + ":"
+    + pad(now.getSeconds());
+
+
+  const date =
+    now.getFullYear()
+    + "-"
+    + pad(now.getMonth() + 1)
+    + "-"
+    + pad(now.getDate());
+
+
+  fetch(
+    '/set-rtc?date='
+    + date
+    + '&time='
+    + time
+  )
+
+  .then(() => {
+
+    alert("RTC synchronized.");
+
+    updateData();
+
+  });
+}
+
+
+// ============================================================
+//                 ADD ALARM
+// ============================================================
+
+function addAlarm() {
+
+  const time =
+    document.getElementById(
+      'alarmTime'
+    ).value;
+
+
+  const repeat =
+    document.getElementById(
+      'alarmRepeat'
+    ).value;
+
+
+  if (!time) {
+    return;
+  }
+
+
+  fetch(
+    '/add-alarm?time='
+    + time
+    + '&daily='
+    + (repeat === "daily" ? "1" : "0")
+  )
+
+  .then(() => {
+
+    document.getElementById(
+      'alarmTime'
+    ).value = "";
+
+
+    updateData();
+
+  });
+}
+
+
+// ============================================================
+//                 DELETE ALARM
+// ============================================================
+
+function deleteAlarm(index) {
+
+  fetch(
+    '/delete-alarm?index='
+    + index
+  )
+
+  .then(() => {
+
+    updateData();
+
+  });
+}
+
+
+// ============================================================
+//                 TOGGLE ALARM
+// ============================================================
+
+function toggleAlarm(index) {
+
+  fetch(
+    '/toggle-alarm?index='
+    + index
+  )
+
+  .then(() => {
+
+    updateData();
+
+  });
+}
+
+
+// ============================================================
+//                 LIVE UPDATE
+// ============================================================
+
+setInterval(
+  updateData,
+  1000
+);
+
+updateData();
+
+
+</script>
+
+</body>
+
+</html>
+
+)rawliteral";
+
+
+  server.send(
+    200,
+    "text/html",
+    html
+  );
+}
+
+
+// ============================================================
+//                 WEB DATA
+// ============================================================
+
+void handleData() {
+
+  DateTime now = rtc.now();
+
+
+  String json = "{";
+
+
+  // ----------------------------------------------------------
+  // RTC TIME
+  // ----------------------------------------------------------
+
+  json += "\"time\":\"";
+
+  json += twoDigits(now.hour());
+  json += ":";
+  json += twoDigits(now.minute());
+  json += ":";
+  json += twoDigits(now.second());
+
+  json += "\",";
+
+
+  // ----------------------------------------------------------
+  // RTC STATUS
+  // ----------------------------------------------------------
+
+  json += "\"rtcStatus\":\"";
+
+  if (rtc.lostPower()) {
+
+    json += "NEEDS SYNC";
+
+  } else {
+
+    json += "OK";
+  }
+
+  json += "\",";
+
+
+  // ----------------------------------------------------------
+  // SYSTEM STATUS
+  // ----------------------------------------------------------
+
+  json += "\"system\":\"";
+
+  switch (alarmState) {
+
+    case ALARM_IDLE:
+      json += "IDLE";
+      break;
+
+    case ALARM_RINGING:
+      json += "ALARM / RINGING";
+      break;
+
+    case ALARM_ESCALATED:
+      json += "ALARM / ESCALATED";
+      break;
+
+    case ALARM_DISMISSED:
+      json += "ALARM / DISMISSED";
+      break;
+  }
+
+  json += "\",";
+
+
+  // ----------------------------------------------------------
+  // ALARM STATUS
+  // ----------------------------------------------------------
+
+  json += "\"alarm\":\"";
+
+  if (alarmState == ALARM_RINGING ||
+      alarmState == ALARM_ESCALATED) {
+
+    json += "RINGING";
+
+  } else if (alarmState == ALARM_DISMISSED) {
+
+    json += "DISMISSED";
+
+  } else {
+
+    json += "Not Ringing";
+  }
+
+  json += "\",";
+
+
+  // ----------------------------------------------------------
+  // STAGE
+  // ----------------------------------------------------------
+
+  json += "\"stage\":\"";
+
+  if (alarmState == ALARM_RINGING ||
+      alarmState == ALARM_ESCALATED) {
+
+    json += String(currentAlarmStage);
+
+  } else {
+
+    json += "-";
+  }
+
+  json += "\",";
+
+
+  // ----------------------------------------------------------
+  // BUZZER
+  // ----------------------------------------------------------
+
+  json += "\"buzzer\":\"";
+
+  if (alarmState == ALARM_RINGING ||
+      alarmState == ALARM_ESCALATED) {
+
+    json += String(
+      getCurrentStageBuzzerLevel()
+    );
+
+    json += " / 255";
+
+  } else {
+
+    json += "OFF";
+  }
+
+  json += "\",";
+
+
+  // ----------------------------------------------------------
+  // BUZZER PATTERN
+  // ----------------------------------------------------------
+
+  json += "\"pattern\":\"";
+
+  if (alarmState == ALARM_RINGING ||
+      alarmState == ALARM_ESCALATED) {
+
+    switch (currentAlarmStage) {
+
+      case 1:
+        json += "SINGLE";
+        break;
+
+      case 2:
+        json += "DOUBLE";
+        break;
+
+      case 3:
+        json += "TRIPLE";
+        break;
+
+      default:
+        json += "-";
+        break;
+    }
+
+  } else {
+
+    json += "-";
+  }
+
+  json += "\",";
+
+
+  // ----------------------------------------------------------
+  // ALARM ARRAY
+  // ----------------------------------------------------------
+
+  // ----------------------------------------------------------
+  // STAGE 1 STATUS
+  // ----------------------------------------------------------
+
+  json += "\"stage1State\":\"";
+  json += getStage1StateText();
+  json += "\",";
+
+  json += "\"stage1Round\":";
+  json += String(stage1Round);
+  json += ",";
+
+  json += "\"stage1Success\":";
+  json += String(stage1ConsecutiveSuccess);
+  json += ",";
+
+  json += "\"stage1Required\":";
+  json += String(STAGE1_REQUIRED_CONSECUTIVE_SUCCESS);
+  json += ",";
+
+  json += "\"stage1Attempt\":";
+  json += String(stage1InputCount);
+  json += ",";
+
+  json += "\"stage1Failures\":";
+  json += String(stage1TotalFailures);
+  json += ",";
+
+  json += "\"stage1Input\":\"";
+  json += getStage1InputText();
+  json += "\",";
+
+  json += "\"stage1Progress\":\"";
+  json += getStage1ProgressText();
+  json += "\",";
+
+  json += "\"stage1Buzzer\":\"";
+  json += getStage1BuzzerText();
+  json += "\",";
+
+
+  json += "\"alarms\":[";
+
+
+  for (int i = 0; i < MAX_ALARMS; i++) {
+
+    if (i > 0) {
+      json += ",";
+    }
+
+
+    json += "{";
+
+    json += "\"hour\":";
+    json += String(alarms[i].hour);
+
+    json += ",";
+
+    json += "\"minute\":";
+    json += String(alarms[i].minute);
+
+    json += ",";
+
+    json += "\"enabled\":";
+    json += alarms[i].enabled ? "true" : "false";
+
+    json += ",";
+
+    json += "\"daily\":";
+    json += alarms[i].daily ? "true" : "false";
+
+    json += "}";
+  }
+
+
+  json += "]";
+
+  json += "}";
+
+
+  server.send(
+    200,
+    "application/json",
+    json
+  );
+}
+
+
+// ============================================================
+//                 SET RTC
+// ============================================================
+
+void handleSetRTC() {
+
+  if (!server.hasArg("date") ||
+      !server.hasArg("time")) {
+
+    server.send(
+      400,
+      "text/plain",
+      "Missing date/time"
+    );
+
+    return;
+  }
+
+
+  String date = server.arg("date");
+  String time = server.arg("time");
+
+
+  int year =
+      date.substring(0, 4).toInt();
+
+  int month =
+      date.substring(5, 7).toInt();
+
+  int day =
+      date.substring(8, 10).toInt();
+
+
+  int hour =
+      time.substring(0, 2).toInt();
+
+  int minute =
+      time.substring(3, 5).toInt();
+
+  int second =
+      time.substring(6, 8).toInt();
+
+
+  rtc.adjust(
+    DateTime(
+      year,
+      month,
+      day,
+      hour,
+      minute,
+      second
+    )
+  );
+
+
+  // ----------------------------------------------------------
+  // Reset current alarm state during RTC setup
+  // ----------------------------------------------------------
+
+  if (alarmState == ALARM_RINGING ||
+      alarmState == ALARM_ESCALATED) {
+
+    stopAlarmOutput();
+  }
+
+
+  alarmState = ALARM_IDLE;
+
+  activeAlarmIndex = -1;
+
+  currentAlarmStage = 1;
+
+  stage1State = STAGE1_IDLE;
+  stage1Complete = false;
+  stage1StartPending = false;
+  stage1FastAlert = false;
+  stage1BuzzerTurnOff();
+  stage1AllLEDsOff();
+
+
+  Serial.println("RTC synchronized.");
+
+  Serial.print("New RTC time: ");
+
+  Serial.print(year);
+  Serial.print("-");
+  Serial.print(month);
+  Serial.print("-");
+  Serial.print(day);
+
+  Serial.print(" ");
+
+  Serial.print(hour);
+  Serial.print(":");
+  Serial.print(minute);
+  Serial.print(":");
+  Serial.println(second);
+
+
+  server.send(
+    200,
+    "text/plain",
+    "RTC synchronized"
+  );
+}
+
+
+// ============================================================
+//                 ADD ALARM
+// ============================================================
+
+void handleAddAlarm() {
+
+  if (!server.hasArg("time") ||
+      !server.hasArg("daily")) {
+
+    server.send(
+      400,
+      "text/plain",
+      "Missing parameters"
+    );
+
+    return;
+  }
+
+
+  String time = server.arg("time");
+
+  bool daily =
+      server.arg("daily") == "1";
+
+
+  int hour =
+      time.substring(0, 2).toInt();
+
+  int minute =
+      time.substring(3, 5).toInt();
+
+
+  int freeIndex = -1;
+
+
+  for (int i = 0; i < MAX_ALARMS; i++) {
+
+    if (alarms[i].hour < 0) {
+
+      freeIndex = i;
+
+      break;
+    }
+  }
+
+
+  if (freeIndex == -1) {
+
+    server.send(
+      400,
+      "text/plain",
+      "Maximum alarms reached"
+    );
+
+    return;
+  }
+
+
+  alarms[freeIndex].hour = hour;
+  alarms[freeIndex].minute = minute;
+
+  alarms[freeIndex].enabled = true;
+  alarms[freeIndex].daily = daily;
+
+  alarms[freeIndex].lastTriggeredYear = 0;
+  alarms[freeIndex].lastTriggeredMonth = 0;
+  alarms[freeIndex].lastTriggeredDay = 0;
+
+
+  saveAlarm(freeIndex);
+
+
+  Serial.print("Alarm added: ");
+
+  Serial.print(twoDigits(hour));
+
+  Serial.print(":");
+
+  Serial.print(twoDigits(minute));
+
+  Serial.print(" ");
+
+  Serial.println(
+    daily ? "Daily" : "One-Time"
+  );
+
+
+  server.send(
+    200,
+    "text/plain",
+    "Alarm added"
+  );
+}
+
+
+// ============================================================
+//                 DELETE ALARM
+// ============================================================
+
+void handleDeleteAlarm() {
+
+  if (!server.hasArg("index")) {
+
+    server.send(
+      400,
+      "text/plain",
+      "Missing index"
+    );
+
+    return;
+  }
+
+
+  int index =
+      server.arg("index").toInt();
+
+
+  if (index < 0 ||
+      index >= MAX_ALARMS) {
+
+    server.send(
+      400,
+      "text/plain",
+      "Invalid index"
+    );
+
+    return;
+  }
+
+
+  clearAlarm(index);
+
+
+  server.send(
+    200,
+    "text/plain",
+    "Alarm deleted"
+  );
+}
+
+
+// ============================================================
+//                 TOGGLE ALARM
+// ============================================================
+
+void handleToggleAlarm() {
+
+  if (!server.hasArg("index")) {
+
+    server.send(
+      400,
+      "text/plain",
+      "Missing index"
+    );
+
+    return;
+  }
+
+
+  int index =
+      server.arg("index").toInt();
+
+
+  if (index < 0 ||
+      index >= MAX_ALARMS) {
+
+    server.send(
+      400,
+      "text/plain",
+      "Invalid index"
+    );
+
+    return;
+  }
+
+
+  if (alarms[index].hour < 0) {
+
+    server.send(
+      400,
+      "text/plain",
+      "Alarm does not exist"
+    );
+
+    return;
+  }
+
+
+  alarms[index].enabled =
+      !alarms[index].enabled;
+
+
+  saveAlarm(index);
+
+
+  server.send(
+    200,
+    "text/plain",
+    "Alarm toggled"
+  );
+}
+// ============================================================
+//                 STAGE 1 IMPLEMENTATION
+// ============================================================
+
+void setupStage1Hardware() {
+
+  for (int i = 0; i < 4; i++) {
+
+    pinMode(STAGE1_LED_PINS[i], OUTPUT);
+    digitalWrite(STAGE1_LED_PINS[i], LOW);
+  }
+
+  for (int i = 0; i < 4; i++) {
+
+    pinMode(STAGE1_BUTTON_PINS[i], INPUT_PULLUP);
+
+    stage1LastRawButtonState[i] =
+        digitalRead(STAGE1_BUTTON_PINS[i]);
+
+    stage1StableButtonState[i] =
+        stage1LastRawButtonState[i];
+
+    stage1ButtonChangedMillis[i] = millis();
+  }
+
+  pinMode(STAGE1_ENTER_PIN, INPUT_PULLUP);
+
+  stage1LastRawButtonState[4] =
+      digitalRead(STAGE1_ENTER_PIN);
+
+  stage1StableButtonState[4] =
+      stage1LastRawButtonState[4];
+
+  stage1ButtonChangedMillis[4] = millis();
+
+  pinMode(STAGE1_RESET_PIN, INPUT_PULLUP);
+
+  stage1LastRawButtonState[5] =
+      digitalRead(STAGE1_RESET_PIN);
+
+  stage1StableButtonState[5] =
+      stage1LastRawButtonState[5];
+
+  stage1ButtonChangedMillis[5] = millis();
+
+  stage1AllLEDsOff();
+
+  Serial.println("Stage 1 hardware ready.");
+}
+
+
+void startStage1() {
+
+  stage1StartPending = false;
+
+  stage1AllLEDsOff();
+  stage1BuzzerTurnOff();
+
+  stage1Complete = false;
+  stage1State = STAGE1_PLAYING_SEQUENCE;
+
+  stage1Round = 1;
+  stage1ConsecutiveSuccess = 0;
+  stage1TotalFailures = 0;
+  stage1InputCount = 0;
+
+  stage1FastAlert = false;
+  stage1WarningFlashCount = 0;
+  stage1SweepIndex = 0;
+  stage1SweepPosition = 0;
+  stage1SweepRepeatCount = 0;
+  stage1CurrentGlowingLED = -1;
+
+  generateStage1Sequence();
+
+  stage1PlaybackIndex = 0;
+  stage1StateStartedMillis = millis();
+  stage1BuzzerChangedMillis = millis();
+
+  startStage1BackgroundBuzzer();
+
+  Serial.println();
+  Serial.println("======================================");
+  Serial.println("STAGE 1 STARTED");
+  Serial.println("======================================");
+}
+
+
+void updateStage1StartDelay() {
+
+  if (!stage1StartPending) {
+    return;
+  }
+
+  if (millis() - stage1StartPendingMillis <
+      ALARM_TO_STAGE1_DELAY_MS) {
+    return;
+  }
+
+  stage1StartPending = false;
+
+  startStage1();
+}
+
+
+void updateStage1() {
+
+  switch (stage1State) {
+
+    case STAGE1_PLAYING_SEQUENCE:
+      playStage1Sequence();
+      updateStage1Buzzer();
+      break;
+
+
+    case STAGE1_WAITING_INPUT:
+
+      if (stage1ReadButtonPressed(5)) {
+        handleStage1Reset();
+        return;
+      }
+
+      for (int i = 0; i < 4; i++) {
+
+        if (stage1ReadButtonPressed(i)) {
+          handleStage1Button(i);
+          break;
+        }
+      }
+
+      if (stage1ReadButtonPressed(4)) {
+        handleStage1Enter();
+      }
+
+      checkStage1Inactivity();
+      updateStage1Buzzer();
+
+      break;
+
+
+    case STAGE1_WRONG_WARNING:
+      updateStage1WrongWarning();
+      updateStage1Buzzer();
+      break;
+
+
+    case STAGE1_SUCCESS_SWEEP:
+      updateStage1SuccessSweep();
+      updateStage1Buzzer();
+      break;
+
+
+    case STAGE1_COMPLETE:
+      stage1BuzzerTurnOff();
+      break;
+
+
+    case STAGE1_IDLE:
+    default:
+      break;
+  }
+}
+
+
+// ============================================================
+//                 SEQUENCE GENERATION
+// ============================================================
+
+void generateStage1Sequence() {
+
+  bool valid = false;
+
+  while (!valid) {
+
+    for (int i = 0; i < STAGE1_SEQUENCE_LENGTH; i++) {
+      stage1Sequence[i] = random(0, 4);
+    }
+
+    bool allSame = true;
+
+    for (int i = 1; i < STAGE1_SEQUENCE_LENGTH; i++) {
+
+      if (stage1Sequence[i] != stage1Sequence[0]) {
+        allSame = false;
+        break;
+      }
+    }
+
+    if (allSame) {
+      continue;
+    }
+
+    bool excessiveRun = false;
+    int runLength = 1;
+
+    for (int i = 1; i < STAGE1_SEQUENCE_LENGTH; i++) {
+
+      if (stage1Sequence[i] == stage1Sequence[i - 1]) {
+        runLength++;
+      } else {
+        runLength = 1;
+      }
+
+      if (runLength >= 3) {
+        excessiveRun = true;
+        break;
+      }
+    }
+
+    if (!excessiveRun) {
+      valid = true;
+    }
+  }
+
+  Serial.print("New Stage 1 sequence: ");
+
+  for (int i = 0; i < STAGE1_SEQUENCE_LENGTH; i++) {
+
+    Serial.print(stage1Sequence[i] + 1);
+
+    if (i < STAGE1_SEQUENCE_LENGTH - 1) {
+      Serial.print(" ");
+    }
+  }
+
+  Serial.println();
+}
+
+
+// ============================================================
+//                 PLAY SEQUENCE
+// ============================================================
+
+void playStage1Sequence() {
+
+  unsigned long elapsed =
+      millis() - stage1StateStartedMillis;
+
+  const unsigned long cycleTime =
+      STAGE1_SEQUENCE_LED_ON_MS +
+      STAGE1_SEQUENCE_LED_OFF_MS;
+
+  unsigned long sequencePosition =
+      elapsed / cycleTime;
+
+  unsigned long withinCycle =
+      elapsed % cycleTime;
+
+  if (sequencePosition >= STAGE1_SEQUENCE_LENGTH) {
+
+    stage1AllLEDsOff();
+    beginStage1InputPhase();
+    return;
+  }
+
+  int ledIndex =
+      stage1Sequence[sequencePosition];
+
+  if (withinCycle < STAGE1_SEQUENCE_LED_ON_MS) {
+    stage1ShowOnlyLED(ledIndex);
+  } else {
+    stage1AllLEDsOff();
+  }
+}
+
+
+// ============================================================
+//                 BEGIN INPUT PHASE
+// ============================================================
+
+void beginStage1InputPhase() {
+
+  stage1State = STAGE1_WAITING_INPUT;
+  stage1InputCount = 0;
+  resetStage1Input();
+
+  stage1InactivityStartedMillis = millis();
+  stage1FastAlert = false;
+
+  stage1AllLEDsOff();
+
+  Serial.println("Stage 1: waiting for user input.");
+  Serial.println("Five-second inactivity grace period started.");
+}
+
+
+// ============================================================
+//                 USER LED BUTTON
+// ============================================================
+
+void handleStage1Button(int buttonIndex) {
+
+  if (buttonIndex < 0 || buttonIndex >= 4) {
+    return;
+  }
+
+  if (stage1FastAlert) {
+    stopStage1FastAlert();
+  }
+
+  if (stage1InputCount >= STAGE1_SEQUENCE_LENGTH) {
+    return;
+  }
+
+  stage1UserInput[stage1InputCount] =
+      buttonIndex;
+
+  stage1InputCount++;
+
+  stage1InactivityStartedMillis = millis();
+
+  stage1ShowOnlyLED(buttonIndex);
+
+  Serial.print("Input LED ");
+  Serial.println(buttonIndex + 1);
+}
+
+
+// ============================================================
+//                 ENTER / VALIDATE
+// ============================================================
+
+void handleStage1Enter() {
+
+  if (stage1InputCount != STAGE1_SEQUENCE_LENGTH) {
+
+    Serial.println(
+        "ENTER ignored: sequence incomplete."
+    );
+
+    return;
+  }
+
+  bool correct = true;
+
+  for (int i = 0; i < STAGE1_SEQUENCE_LENGTH; i++) {
+
+    if (stage1UserInput[i] != stage1Sequence[i]) {
+      correct = false;
+      break;
+    }
+  }
+
+  stage1AllLEDsOff();
+
+  if (!correct) {
+
+    stage1ConsecutiveSuccess = 0;
+    stage1TotalFailures++;
+
+    Serial.println();
+    Serial.println("STAGE 1: WRONG ANSWER");
+    Serial.println("Success streak reset to 0.");
+
+    startStage1WrongWarning();
+
+    return;
+  }
+
+  stage1ConsecutiveSuccess++;
+
+  Serial.println();
+  Serial.println("STAGE 1: CORRECT");
+
+  Serial.print("Consecutive success: ");
+  Serial.print(stage1ConsecutiveSuccess);
+  Serial.print(" / ");
+  Serial.println(STAGE1_REQUIRED_CONSECUTIVE_SUCCESS);
+
+  if (stage1ConsecutiveSuccess >=
+      STAGE1_REQUIRED_CONSECUTIVE_SUCCESS) {
+
+    startStage1SuccessSweep();
+    return;
+  }
+
+  stage1Round++;
+
+  generateStage1Sequence();
+
+  stage1InputCount = 0;
+  resetStage1Input();
+
+  stage1State = STAGE1_PLAYING_SEQUENCE;
+  stage1StateStartedMillis = millis();
+
+  stage1FastAlert = false;
+
+  startStage1BackgroundBuzzer();
+}
+
+
+// ============================================================
+//                 RESET
+// ============================================================
+
+void handleStage1Reset() {
+
+  // RESET never generates a new sequence.
+  // Even if the user has not pressed BTN1-BTN4 yet,
+  // the currently displayed challenge is replayed exactly.
+  Serial.println("Stage 1 RESET: replaying the same sequence.");
+
+  stage1InputCount = 0;
+  resetStage1Input();
+
+  stopStage1FastAlert();
+
+  stage1AllLEDsOff();
+
+  stage1State = STAGE1_PLAYING_SEQUENCE;
+  stage1StateStartedMillis = millis();
+  stage1InactivityStartedMillis = 0;
+
+  // Same sequence is intentionally retained.
+  startStage1BackgroundBuzzer();
+}
+
+
+// ============================================================
+//                 INACTIVITY
+// ============================================================
+
+void checkStage1Inactivity() {
+
+  if (stage1InputCount > 0 || stage1FastAlert) {
+    return;
+  }
+
+  if (millis() - stage1InactivityStartedMillis >=
+      STAGE1_INACTIVITY_GRACE_MS) {
+
+    startStage1FastAlert();
+  }
+}
+
+
+void startStage1FastAlert() {
+
+  stage1FastAlert = true;
+  stage1BuzzerChangedMillis = millis();
+  stage1BuzzerOn = false;
+
+  ledcWrite(BUZZER_PIN, 0);
+
+  Serial.println(
+      "Stage 1 inactivity: FAST ALERT started."
+  );
+}
+
+
+void stopStage1FastAlert() {
+
+  stage1FastAlert = false;
+  stage1BuzzerChangedMillis = millis();
+
+  stage1BuzzerOn = true;
+
+  ledcWrite(
+      BUZZER_PIN,
+      STAGE_1_BUZZER_LEVEL
+  );
+}
+
+
+// ============================================================
+//                 STAGE 1 BACKGROUND BUZZER
+// ============================================================
+
+void startStage1BackgroundBuzzer() {
+
+  stage1FastAlert = false;
+  stage1BuzzerOn = true;
+  stage1BuzzerChangedMillis = millis();
+
+  ledcWrite(
+      BUZZER_PIN,
+      STAGE_1_BUZZER_LEVEL
+  );
+}
+
+
+void updateStage1Buzzer() {
+
+  unsigned long now = millis();
+
+  if (stage1FastAlert) {
+
+    unsigned long duration =
+        stage1BuzzerOn
+        ? STAGE1_FAST_ALERT_HIGH_MS
+        : STAGE1_FAST_ALERT_LOW_MS;
+
+    if (now - stage1BuzzerChangedMillis >= duration) {
+
+      stage1BuzzerChangedMillis = now;
+      stage1BuzzerOn = !stage1BuzzerOn;
+
+      if (stage1BuzzerOn) {
+
+        ledcWrite(
+            BUZZER_PIN,
+            STAGE_1_BUZZER_LEVEL
+        );
+
+      } else {
+
+        ledcWrite(BUZZER_PIN, 0);
+      }
+    }
+
+    return;
+  }
+
+  // Normal pattern:
+  // HIGH -> 2 seconds -> LOW -> 200 ms -> repeat.
+
+  unsigned long duration =
+      stage1BuzzerOn
+      ? STAGE1_BACKGROUND_HIGH_MS
+      : STAGE1_BACKGROUND_LOW_MS;
+
+  if (now - stage1BuzzerChangedMillis >= duration) {
+
+    stage1BuzzerChangedMillis = now;
+    stage1BuzzerOn = !stage1BuzzerOn;
+
+    if (stage1BuzzerOn) {
+
+      ledcWrite(
+          BUZZER_PIN,
+          STAGE_1_BUZZER_LEVEL
+      );
+
+    } else {
+
+      ledcWrite(BUZZER_PIN, 0);
+    }
+  }
+}
+
+
+void stage1BuzzerTurnOn() {
+
+  stage1BuzzerOn = true;
+  stage1BuzzerChangedMillis = millis();
+
+  ledcWrite(
+      BUZZER_PIN,
+      STAGE_1_BUZZER_LEVEL
+  );
+}
+
+
+void stage1BuzzerTurnOff() {
+
+  stage1BuzzerOn = false;
+  stage1BuzzerChangedMillis = millis();
+
+  ledcWrite(BUZZER_PIN, 0);
+}
+
+
+// ============================================================
+//                 WRONG ANSWER WARNING
+// ============================================================
+
+void startStage1WrongWarning() {
+
+  stage1State = STAGE1_WRONG_WARNING;
+
+  stage1WarningFlashCount = 0;
+  stage1WarningLEDOn = true;
+  stage1StateStartedMillis = millis();
+
+  stage1FastAlert = false;
+
+  for (int i = 0; i < 4; i++) {
+    digitalWrite(STAGE1_LED_PINS[i], HIGH);
+  }
+
+  Serial.println(
+      "Wrong answer warning: 3 LED flashes."
+  );
+}
+
+
+void updateStage1WrongWarning() {
+
+  unsigned long now = millis();
+
+  unsigned long duration =
+      stage1WarningLEDOn
+      ? STAGE1_WRONG_WARNING_ON_MS
+      : STAGE1_WRONG_WARNING_OFF_MS;
+
+  if (now - stage1StateStartedMillis < duration) {
+    return;
+  }
+
+  stage1StateStartedMillis = now;
+
+  if (stage1WarningLEDOn) {
+
+    stage1AllLEDsOff();
+    stage1WarningLEDOn = false;
+
+  } else {
+
+    stage1WarningFlashCount++;
+
+    if (stage1WarningFlashCount >=
+        STAGE1_WRONG_WARNING_FLASHES) {
+
+      stage1AllLEDsOff();
+
+      // Wrong answer -> NEW sequence.
+      stage1Round++;
+
+      generateStage1Sequence();
+
+      stage1InputCount = 0;
+      resetStage1Input();
+
+      stage1FastAlert = false;
+
+      stage1State = STAGE1_PLAYING_SEQUENCE;
+      stage1StateStartedMillis = millis();
+
+      startStage1BackgroundBuzzer();
+
+      Serial.println(
+          "New sequence generated after wrong answer."
+      );
+
+      return;
+    }
+
+    for (int i = 0; i < 4; i++) {
+      digitalWrite(STAGE1_LED_PINS[i], HIGH);
+    }
+
+    stage1WarningLEDOn = true;
+  }
+}
+
+
+// ============================================================
+//                 SUCCESS SWEEP
+// ============================================================
+
+void startStage1SuccessSweep() {
+
+  stage1State = STAGE1_SUCCESS_SWEEP;
+
+  stage1SweepIndex = 0;
+  stage1SweepPosition = 0;
+  stage1SweepRepeatCount = 0;
+  stage1StateStartedMillis = millis();
+
+  stage1AllLEDsOff();
+
+  // Start at LED1.
+  digitalWrite(
+      STAGE1_LED_PINS[0],
+      HIGH
+  );
+
+  stage1CurrentGlowingLED = 0;
+
+  Serial.println();
+  Serial.println("======================================");
+  Serial.println("STAGE 1 SUCCESS");
+  Serial.println("Wake verification challenge completed.");
+  Serial.println("Success sweep: 1-2-3-4-3-2-1");
+  Serial.print("Sweep repeats: ");
+  Serial.println(STAGE1_SUCCESS_SWEEP_REPEATS);
+  Serial.println("Transition: 500 ms");
+  Serial.println("======================================");
+}
+
+
+void updateStage1SuccessSweep() {
+
+  if (millis() - stage1StateStartedMillis <
+      STAGE1_SUCCESS_LED_DELAY_MS) {
+    return;
+  }
+
+  stage1StateStartedMillis = millis();
+
+  // One complete sweep is:
+  // 1 -> 2 -> 3 -> 4 -> 3 -> 2 -> 1
+  //
+  // This is the physical interpretation of:
+  // 1 to 4, then 4 to 1.
+  // The endpoint itself is not held twice; the LED shifts
+  // smoothly in the opposite direction.
+
+  const int sweepSequence[7] = {
+    0, 1, 2, 3, 2, 1, 0
+  };
+
+  stage1SweepPosition++;
+
+  if (stage1SweepPosition >= 7) {
+
+    stage1SweepPosition = 0;
+    stage1SweepRepeatCount++;
+
+    if (stage1SweepRepeatCount >=
+        STAGE1_SUCCESS_SWEEP_REPEATS) {
+
+      stage1AllLEDsOff();
+
+      completeStage1();
+      return;
+    }
+  }
+
+  int nextLED =
+      sweepSequence[stage1SweepPosition];
+
+  stage1AllLEDsOff();
+
+  digitalWrite(
+      STAGE1_LED_PINS[nextLED],
+      HIGH
+  );
+
+  stage1CurrentGlowingLED = nextLED;
+}
+
+// ============================================================
+//                 COMPLETE STAGE 1
+// ============================================================
+
+void completeStage1() {
+
+  stage1State = STAGE1_COMPLETE;
+  stage1Complete = true;
+  stage1FastAlert = false;
+
+  stage1BuzzerTurnOff();
+  stage1AllLEDsOff();
+
+  Serial.println();
+  Serial.println("======================================");
+  Serial.println("STAGE 1 COMPLETE");
+  Serial.println("Alarm cycle cleared.");
+  Serial.println("Ready for PHASE 2.");
+  Serial.println("======================================");
+
+  // Stage 2 is intentionally not implemented here.
+  // This is the clean integration point for the next module.
+}
+
+
+// ============================================================
+//                 LED HELPERS
+// ============================================================
+
+void stage1AllLEDsOff() {
+
+  for (int i = 0; i < 4; i++) {
+
+    digitalWrite(
+        STAGE1_LED_PINS[i],
+        LOW
+    );
+  }
+
+  stage1CurrentGlowingLED = -1;
+}
+
+
+void stage1SetLED(int index, bool state) {
+
+  if (index < 0 || index >= 4) {
+    return;
+  }
+
+  digitalWrite(
+      STAGE1_LED_PINS[index],
+      state ? HIGH : LOW
+  );
+
+  if (state) {
+    stage1CurrentGlowingLED = index;
+  } else if (stage1CurrentGlowingLED == index) {
+    stage1CurrentGlowingLED = -1;
+  }
+}
+
+
+void stage1ShowOnlyLED(int index) {
+
+  stage1AllLEDsOff();
+  stage1SetLED(index, true);
+}
+
+
+// ============================================================
+//                 BUTTON DEBOUNCE
+// ============================================================
+
+bool stage1ReadButtonPressed(int index) {
+
+  if (index < 0 || index >= 6) {
+    return false;
+  }
+
+  const int pin =
+      (index < 4)
+      ? STAGE1_BUTTON_PINS[index]
+      : (index == 4
+         ? STAGE1_ENTER_PIN
+         : STAGE1_RESET_PIN);
+
+  int rawState = digitalRead(pin);
+
+  if (rawState != stage1LastRawButtonState[index]) {
+
+    stage1ButtonChangedMillis[index] = millis();
+    stage1LastRawButtonState[index] = rawState;
+  }
+
+  if (millis() - stage1ButtonChangedMillis[index] >=
+      STAGE1_BUTTON_DEBOUNCE_MS) {
+
+    if (rawState != stage1StableButtonState[index]) {
+
+      stage1StableButtonState[index] = rawState;
+
+      if (stage1StableButtonState[index] == LOW) {
+        return true;
+      }
+    }
+  }
+
+  return false;
+}
+
+
+// ============================================================
+//                 RESET INPUT BUFFER
+// ============================================================
+
+void resetStage1Input() {
+
+  for (int i = 0; i < STAGE1_SEQUENCE_LENGTH; i++) {
+    stage1UserInput[i] = -1;
+  }
+}
+
+
+// ============================================================
+//                 STAGE 1 DASHBOARD TEXT
+// ============================================================
+
+String getStage1StateText() {
+
+  switch (stage1State) {
+
+    case STAGE1_IDLE:
+      return "IDLE";
+
+    case STAGE1_PLAYING_SEQUENCE:
+      return "PLAYING SEQUENCE";
+
+    case STAGE1_WAITING_INPUT:
+      return stage1FastAlert
+             ? "FAST ALERT - INACTIVE"
+             : "WAITING FOR INPUT";
+
+    case STAGE1_WRONG_WARNING:
+      return "WRONG - WARNING";
+
+    case STAGE1_SUCCESS_SWEEP:
+      return "SUCCESS SWEEP";
+
+    case STAGE1_COMPLETE:
+      return "COMPLETE / READY FOR PHASE 2";
+
+    default:
+      return "-";
+  }
+}
+
+
+String getStage1BuzzerText() {
+
+  if (stage1State == STAGE1_IDLE ||
+      stage1State == STAGE1_COMPLETE) {
+
+    return "OFF";
+  }
+
+  if (stage1FastAlert) {
+    return "FAST ALERT";
+  }
+
+  return stage1BuzzerOn
+         ? "BACKGROUND ON"
+         : "BACKGROUND OFF";
+}
+
+
+String getStage1InputText() {
+
+  if (stage1InputCount == 0) {
+    return "-";
+  }
+
+  String result = "";
+
+  for (int i = 0; i < stage1InputCount; i++) {
+
+    result += String(stage1UserInput[i] + 1);
+
+    if (i < stage1InputCount - 1) {
+      result += " ";
+    }
+  }
+
+  return result;
+}
+
+
+String getStage1ProgressText() {
+
+  if (stage1State == STAGE1_COMPLETE) {
+    return "Required successful sequences completed";
+  }
+
+  if (stage1State == STAGE1_PLAYING_SEQUENCE) {
+    return "Observe sequence";
+  }
+
+  if (stage1State == STAGE1_WRONG_WARNING) {
+    return "Warning flash";
+  }
+
+  if (stage1State == STAGE1_SUCCESS_SWEEP) {
+    return "Wake verification passed";
+  }
+
+  return String(stage1InputCount)
+         + " / "
+         + String(STAGE1_SEQUENCE_LENGTH)
+         + " entered";
+}
