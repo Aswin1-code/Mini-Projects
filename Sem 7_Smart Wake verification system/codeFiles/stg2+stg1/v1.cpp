@@ -51,6 +51,53 @@ HardwareSerial radarSerial(2);
 MyLD2410 radar(radarSerial);
 bool radarReady = false;
 
+// Stage 2 timing and behavioral thresholds (kept separate from alarm Stage 2).
+const unsigned long STAGE2_REQUIRED_SUCCESS_MS = 15UL * 60UL * 1000UL;
+const unsigned long STAGE2_MIN_WAIT_MS = 1UL * 60UL * 1000UL;
+const unsigned long STAGE2_MAX_WAIT_MS = 10UL * 60UL * 1000UL;
+const unsigned long STAGE2_EVALUATION_MS = 10UL * 60UL * 1000UL;
+const unsigned long STAGE2_SAMPLE_INTERVAL_MS = 1000UL;
+const float STAGE2_MIN_PRESENCE_RATIO = 0.70f;
+const float STAGE2_MIN_MOVING_RATIO = 0.10f;
+const float STAGE2_MIN_STATIONARY_RATIO = 0.20f;
+const uint16_t STAGE2_MIN_TRANSITIONS = 3;
+
+enum Stage2RadarState {
+  STAGE2_INACTIVE,
+  STAGE2_RANDOM_WAIT,
+  STAGE2_EVALUATING
+};
+
+Stage2RadarState stage2State = STAGE2_INACTIVE;
+unsigned long stage2SuccessfulMs = 0;
+unsigned long stage2StateStartedMillis = 0;
+unsigned long stage2WaitDurationMs = 0;
+unsigned long stage2EvaluationStartedMillis = 0;
+unsigned long stage2LastSampleMillis = 0;
+uint32_t stage2SampleCount = 0;
+uint32_t stage2PresenceSamples = 0;
+uint32_t stage2MovingSamples = 0;
+uint32_t stage2StationarySamples = 0;
+uint32_t stage2BothSamples = 0;
+uint16_t stage2Transitions = 0;
+uint8_t stage2PreviousActivity = 0;
+bool stage2HavePreviousActivity = false;
+bool stage2LastPresence = false;
+bool stage2LastMoving = false;
+bool stage2LastStationary = false;
+
+// Retain the most recent completed evaluation for dashboard display.
+String stage2LastResult = "NOT RUN";
+uint32_t stage2LastSampleCount = 0;
+uint32_t stage2LastPresenceSamples = 0;
+uint32_t stage2LastMovingSamples = 0;
+uint32_t stage2LastStationarySamples = 0;
+uint32_t stage2LastBothSamples = 0;
+uint16_t stage2LastTransitions = 0;
+float stage2LastPresenceRatio = 0.0f;
+float stage2LastMovingRatio = 0.0f;
+float stage2LastStationaryRatio = 0.0f;
+
 
 
 
@@ -608,6 +655,19 @@ void updateStage1SuccessSweep();
 
 
 void completeStage1();
+
+// Stage 2 radar function declarations (explicit prototypes prevent Arduino IDE errors).
+void setupStage2Radar();
+void startStage2();
+void updateStage2();
+void beginStage2Evaluation();
+void resetStage2EvaluationStats();
+void sampleStage2Radar();
+bool stage2EvaluationPassed();
+void failStage2AndRestartStage1();
+void finishStage2();
+String getStage2StateText();
+String getStage2ProgressText();
 
 
 
@@ -3085,7 +3145,35 @@ Pattern:
 
 
 
+
+
+<div class="card">
+<h2>STAGE 2 &mdash; RADAR WAKE VERIFICATION</h2>
+<p>Stage 2 state: <span id="stage2State" class="status">INACTIVE</span></p>
+<p>Radar connection: <span id="stage2RadarReady" class="status">-</span></p>
+<p>Current phase timer: <span id="stage2PhaseRemaining" class="status">-</span></p>
+<p>Successful evaluation time: <span id="stage2Progress" class="status">0 / 15 successful minutes</span></p>
+<p>Current radar presence: <span id="stage2Presence" class="status">-</span></p>
+<p>Moving target detected: <span id="stage2Moving" class="status">-</span></p>
+<p>Stationary target detected: <span id="stage2Stationary" class="status">-</span></p>
+<p>Current evaluation samples: <span id="stage2Samples" class="status">0</span></p>
+<p>Presence samples: <span id="stage2PresenceSamples" class="status">0</span></p>
+<p>Moving samples: <span id="stage2MovingSamples" class="status">0</span></p>
+<p>Stationary samples: <span id="stage2StationarySamples" class="status">0</span></p>
+<p>Moving + stationary samples: <span id="stage2BothSamples" class="status">0</span></p>
+<p>Activity transitions: <span id="stage2Transitions" class="status">0</span></p>
+<p>Last evaluation result: <span id="stage2LastResult" class="status">NOT RUN</span></p>
+<p>Last evaluation presence: <span id="stage2LastPresenceRatio" class="status">-</span></p>
+<p>Last evaluation movement: <span id="stage2LastMovingRatio" class="status">-</span></p>
+<p>Last evaluation stationary: <span id="stage2LastStationaryRatio" class="status">-</span></p>
+<p>Last evaluation transitions: <span id="stage2LastTransitions" class="status">0</span></p>
+<p><small>Experimental wake-verification heuristic; radar presence/activity is not a medical sleep detector.</small></p>
 </div>
+
+</div>
+
+
+
 
 
 
@@ -3192,6 +3280,25 @@ function updateData() {
       document.getElementById('stage1Failures').innerText = data.stage1Failures;
 
       document.getElementById('stage1Buzzer').innerText = data.stage1Buzzer;
+
+      document.getElementById('stage2State').innerText = data.stage2State;
+      document.getElementById('stage2RadarReady').innerText = data.stage2RadarReady;
+      document.getElementById('stage2PhaseRemaining').innerText = data.stage2PhaseRemaining;
+      document.getElementById('stage2Progress').innerText = data.stage2Progress;
+      document.getElementById('stage2Presence').innerText = data.stage2Presence;
+      document.getElementById('stage2Moving').innerText = data.stage2Moving;
+      document.getElementById('stage2Stationary').innerText = data.stage2Stationary;
+      document.getElementById('stage2Samples').innerText = data.stage2Samples;
+      document.getElementById('stage2PresenceSamples').innerText = data.stage2PresenceSamples;
+      document.getElementById('stage2MovingSamples').innerText = data.stage2MovingSamples;
+      document.getElementById('stage2StationarySamples').innerText = data.stage2StationarySamples;
+      document.getElementById('stage2BothSamples').innerText = data.stage2BothSamples;
+      document.getElementById('stage2Transitions').innerText = data.stage2Transitions;
+      document.getElementById('stage2LastResult').innerText = data.stage2LastResult;
+      document.getElementById('stage2LastPresenceRatio').innerText = data.stage2LastPresenceRatio;
+      document.getElementById('stage2LastMovingRatio').innerText = data.stage2LastMovingRatio;
+      document.getElementById('stage2LastStationaryRatio').innerText = data.stage2LastStationaryRatio;
+      document.getElementById('stage2LastTransitions').innerText = data.stage2LastTransitions;
 
 
 
@@ -4100,6 +4207,35 @@ void handleData() {
 
 
 
+
+  // Stage 2 telemetry for the live dashboard.
+  json += "\"stage2State\":\"" + getStage2StateText() + "\",";
+  json += "\"stage2RadarReady\":\"" + String(radarReady ? "CONNECTED" : "NOT CONNECTED") + "\",";
+
+  unsigned long phaseRemainingMs = 0;
+  if (stage2State == STAGE2_RANDOM_WAIT) {
+    unsigned long elapsed = millis() - stage2StateStartedMillis;
+    phaseRemainingMs = (elapsed < stage2WaitDurationMs) ? stage2WaitDurationMs - elapsed : 0;
+  } else if (stage2State == STAGE2_EVALUATING) {
+    unsigned long elapsed = millis() - stage2EvaluationStartedMillis;
+    phaseRemainingMs = (elapsed < STAGE2_EVALUATION_MS) ? STAGE2_EVALUATION_MS - elapsed : 0;
+  }
+  json += "\"stage2PhaseRemaining\":\"" + String(phaseRemainingMs / 60000UL) + "m " + String((phaseRemainingMs % 60000UL) / 1000UL) + "s\",";
+  json += "\"stage2Progress\":\"" + getStage2ProgressText() + "\",";
+  json += "\"stage2Presence\":\"" + String(stage2LastPresence ? "YES" : "NO") + "\",";
+  json += "\"stage2Moving\":\"" + String(stage2LastMoving ? "YES" : "NO") + "\",";
+  json += "\"stage2Stationary\":\"" + String(stage2LastStationary ? "YES" : "NO") + "\",";
+  json += "\"stage2Samples\":" + String(stage2SampleCount) + ",";
+  json += "\"stage2PresenceSamples\":" + String(stage2PresenceSamples) + ",";
+  json += "\"stage2MovingSamples\":" + String(stage2MovingSamples) + ",";
+  json += "\"stage2StationarySamples\":" + String(stage2StationarySamples) + ",";
+  json += "\"stage2BothSamples\":" + String(stage2BothSamples) + ",";
+  json += "\"stage2Transitions\":" + String(stage2Transitions) + ",";
+  json += "\"stage2LastResult\":\"" + stage2LastResult + "\",";
+  json += "\"stage2LastPresenceRatio\":\"" + String(stage2LastPresenceRatio, 1) + "%\",";
+  json += "\"stage2LastMovingRatio\":\"" + String(stage2LastMovingRatio, 1) + "%\",";
+  json += "\"stage2LastStationaryRatio\":\"" + String(stage2LastStationaryRatio, 1) + "%\",";
+  json += "\"stage2LastTransitions\":" + String(stage2LastTransitions) + ",";
 
   json += "\"alarms\":[";
 
@@ -6802,6 +6938,17 @@ void updateStage2() {
   if (now - stage2EvaluationStartedMillis < STAGE2_EVALUATION_MS) return;
 
   bool passed = stage2EvaluationPassed();
+
+  stage2LastResult = passed ? "PASS" : "FAIL";
+  stage2LastSampleCount = stage2SampleCount;
+  stage2LastPresenceSamples = stage2PresenceSamples;
+  stage2LastMovingSamples = stage2MovingSamples;
+  stage2LastStationarySamples = stage2StationarySamples;
+  stage2LastBothSamples = stage2BothSamples;
+  stage2LastTransitions = stage2Transitions;
+  stage2LastPresenceRatio = stage2SampleCount ? 100.0f * stage2PresenceSamples / stage2SampleCount : 0.0f;
+  stage2LastMovingRatio = stage2PresenceSamples ? 100.0f * stage2MovingSamples / stage2PresenceSamples : 0.0f;
+  stage2LastStationaryRatio = stage2PresenceSamples ? 100.0f * stage2StationarySamples / stage2PresenceSamples : 0.0f;
   Serial.println();
   Serial.println("---------- STAGE 2 EVALUATION ----------");
   Serial.print("Samples: "); Serial.println(stage2SampleCount);
