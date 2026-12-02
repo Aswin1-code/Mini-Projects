@@ -1,6 +1,4 @@
-**/*.py linguist-vendored
-*.py linguist-vendored
-**/*.ipynb linguist-vendored
-*.ipynb linguist-vendored
-**/*.pptx linguist-vendored
-*.pptx linguist-vendored
+*.py linguist-detectable=false
+*.ipynb linguist-detectable=false
+*.pptx linguist-detectable=false
+*.html linguist-detectable=false
