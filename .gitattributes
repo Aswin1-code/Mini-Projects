@@ -1,0 +1,8 @@
+# Exclude Streamlit UI & ML scripts from GitHub language bar
+*.py linguist-vendored
+*.ipynb linguist-vendored
+*.pptx linguist-vendored
+
+# Ensure C and header files are counted as primary code
+*.c linguist-detectable=true
+*.h linguist-detectable=true
