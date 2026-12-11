@@ -1,0 +1,314 @@
+IT & Software
+Other IT & Software
+AUTOSAR
+Autosar Architecture (Learn from Scratch with Demo)
+Lets learn Classic Autosar Architecture from scratch and experience how to write an Autosar software with live example
+Bestseller
+Created by
+Last updated 9/2024
+English
+Czech [Auto],
+German [Auto],
+
+Buy individual course
+Current price₹469.00
+Original Price₹3,159.00
+Discount85% off
+23 hours left at this price!
+30-day money-back guarantee
+Full lifetime access
+
+Subscribe and save
+From
+₹500.00
+/month
+Premium
+Access 28,000+ top-rated courses with Udemy Personal Plan.
+4.4
+Rating: 4.4 out of 5
+35,405
+learners
+What you'll learn
+Understanding the complete Autosar Architecture and its benefits with comparison
+Complete indepth training on the Autosar layers ASW and RTE
+Overview on different BSW layers with indepth on MCAL and ECU Abstraction layer
+Indepth training on Application software development (Components, Compositions, Ports, Interfaces, Runnables, Events) in Autosar
+What is RTE and how it works with different examples
+How to write MCAL drivers and ECU abstraction layer from BSW with Examples
+Autosar Methodology with example
+Live demo to create an Autosar software with simple available softwares (Notepad++ and Simple XML editors)
+Demo and comparison of a live example with a Non-Autosar software with an Autosar software for good understanding
+Explore related topics
+This course includes:
+4.5 hours on-demand video
+22 downloadable resources
+Access on mobile and TV
+Closed captions
+Certificate of completion
+Course content
+11 sections • 37 lectures • 4h 43m total length
+Introduction to the Course
+3:36
+This section gives the introduction to the Course, where we list the complete syllabus on what is to be covered and expected.
+
+Agenda of the Course:
+
+Introduction
+
+Introduction to Autosar
+
+How to approach the course
+
+Need for Autosar
+
+Base Software  (BSW)
+
+Autosar Architecture and layers
+
+Autosar BSW layers
+
+Autosar Interfaces
+
+Application Software (ASW)
+
+ASW (Application Software)
+
+Software Components and types with Live example
+
+Ports and Port Interfaces with Live Example
+
+Sender Receiver Interface and Client Server Interface
+
+Compositions and Connectors
+
+Runnables and Events
+
+Application Software Consolidated summary
+
+Run time Environment (RTE)
+
+Autosar RTE Layer (Run Time Environment)
+
+RTE API’s for Sender Receiver and Client Server Interface
+
+RTE Layer Communication and Scheduling
+
+RTE Generator and Tools overview
+
+Autosar Methodology
+
+Autosar Methodology with live example
+
+Live example
+
+Demo
+
+Design an Autosar software
+
+Complete Demo with a live use-case example
+
+Comparison of Autosar and Non Autosar software
+
+How to approach the Course
+1:51
+In this lecture we will quickly see on how to approach the course to make the learning effective
+
+Introduction to Autosar
+4:45
+This lecture introduces you to Autosar and the history of how and why it was formed. Also explains on who are the users of this architecture
+
+Need for Autosar
+3:50
+The need to use Autosar in the current Automotive industry is explained here. We will also see the advantages of Autosar architecture
+
+Base Software Overview (BSW)
+12:45
+A complete overview on all the BSW layers will be seen here.
+
+This includes the Microcontroller Abstraction Layer (MCAL), ECU Abstraction, Services layers and Complex device driver (CDD)
+
+Autosar Interfaces
+2:12
+This section explains how Autosar categorises the interfaces into different types
+
+(Autosar Interface, Standardised Autosar interface, Standardised Interface). However examples of these interfaces types are also covered in the other lectures to come.
+
+Software Components
+8:15
+A detailed description on what a software component is and what are the different types of components that Autosar offers will be seen here. We will see this with short practical examples as well.
+
+Software Components (Example)
+5:15
+In this Lecture we will take a live use-case example and see how to choose the right software components from the different component types that Autosar specifies.
+
+Autosar Port Interfaces
+5:36
+This lecture explains the different Ports for communication and the different interfaces that are available to be associated with a port. We will clearly see on what each port interface that is available in Autosar is used for.
+
+Sender Receiver Interface
+2:50
+In this chapter we will take a deeper look into Sender Receiver interface and understand this completely. This interface is the major interface type that will be used in the software.
+
+Client Server Interface
+4:38
+In this chapter we will take a deeper look into Client Server interface and understand this completely. This interface is the second major interface type that will be used in the software.
+
+Port Interface (Example)
+2:27
+In this lecture we will see how to choose the Ports and its interfaces based on a live example use-case which we saw for the components
+
+Compositions and Connectors
+4:19
+We will learn what a composition is and the possible ways to connect ports. This covers the explanation of Assembly and Delegation connectors in detail.
+
+Runnables
+8:00
+This lecture explains the Runnables within an Internal behaviour of a software component. we will be covering all possible options where a port interface can be accessed within a runnable.
+
+Events
+7:31
+We will learn what is Events and why its important for a software component. We will also learn the various events that is specified by Autosar in detail.
+
+Application Software Summary (ASW)
+7:17
+We will put all we learnt together and make a consolidated view and summary of the Application software component. This explains what an component should contain and how the configuration we saw until now will be structured.
+
+
+
+Run Time Environment (RTE)
+6:09
+In this lecture we will be seeing what the Run Time Environment or the RTE is. How important is it in Autosar and the role of the RTE layer in the Autosar Architecture.
+
+RTE - Sender Receiver Interface
+3:34
+We will see how to create and use the RTE APIs to Read and Write a Port data using Sender Receiver Interface. We will be taking the clips of the standards to derive the API in a step by step manner.
+
+RTE - Client Server Interface
+3:58
+We will see how to create and use the RTE APIs to call a server using a receiver Port with Client Server Interface. We will be taking the clips of the standards to derive the API in a step by step manner.
+
+RTE - Communication
+4:46
+In this lecture we will see how RTE takes care of the communications between components and different layers
+
+RTE - Scheduling of Events
+4:04
+In this lecture we will see how RTE takes care of scheduling the Events from software components. A theoretical look on how the configurations will look like is also covered here
+
+RTE Generator
+5:50
+In this Lecture we will be seeing the different Autosar tools that are available and a deeper look on the RTE Generator tool outputs that is used to generate the RTE layer.
+
+Autosar Methodology
+6:34
+In this lecture we will see the Autosar methodology in detail with a complete explanation of each and every steps involved in the Autosar development process
+
+Autosar Methodology (Example)
+4:39
+See how Autosar methodology enables system-level design using a door control software component, engine speed data, and parking light control via the virtual function bus and RTE, mapped across ECUs.
+
+Use Case with Non-Autosar Software
+4:46
+In this lecture we will see a live use-case example and we will see clearly on what are the drawbacks in-case we develop this in a typical way or a non Autosar software. This will help us to understand why we need Autosar architecture
+
+Theory - MCAL Layer Development
+8:01
+In this lecture we will see the theoretical part on how we approach the MCAL layer development from the Auotsar Architecture for our practical usecase
+
+Demo - MCAL Layer Development
+23:06
+In this lecture we will see the Demo part on how to write a MCAL layer code from the Autosar Architecture for our practical usecase. We will refer to the Autosar standards in hand for reference and learn how to interpret the standards to write a code.
+
+
+
+Change Hint:
+
+At 21:00 Adc_valueGroupType is specified as signed integer in standards, but the demo is explained as unsigned integer thats wrong Please read this as "signed integer" as it is from the standards.
+
+Theory - ECU Abstraction Layer Development
+4:04
+In this lecture we will see the theoretical part on how we approach the ECU Abstraction development from the Auotsar Architecture for our practical usecase
+
+Demo-Understanding an ARXML configuration
+12:11
+Before writing our ARXML configuration, its important to understand how an arxml configuration will look like and the basics out of it. In this lecture we will in general look at the arxml tag structure and how we do references in it.
+
+Demo - Project Setup
+7:45
+In this demo we will do the initial setup for our project. We will also have a quick look in the XML editor tool as well so it will be easy for us in the upcoming demo sessions
+
+Demo - Creating Interfaces in ARXML
+17:22
+In this demo we will see how to create the Interfaces (Sender Receiver and Client Server) that we need for our usecase example
+
+Demo - Ecu Abstraction Development (ARXML)
+21:25
+In this Demo we will see how to configure the ECU Abstraction software component as part of the BSW layer for our sensor and actuator we have for the live use-case example.
+
+Demo - Ecu Abstraction Development (C File)
+15:57
+In this Demo we will see how to develop the C file for the ECU Abstraction software component as part of the BSW layer for our sensor and actuator we have for the live use-case example.
+
+Demo - ASW Development (ARXML)
+16:46
+In this demo we will be seeing how to write an arxml configuration for the application software component for our live use-case using simple XML editors
+
+Demo - ASW Development (C File)
+7:11
+In this demo we will be seeing how to write a C fil for the application software component for our live use-case using simple notepad++ editor
+
+Demo - Compositions and RTE
+14:52
+In this section be will be seeing on how to write the configurations for Compositions and adding the developed components within. Additionally on how to create Assembly connectors to bind our created ports.
+
+We will see a sample on how the RTE code will look like for our application which will give us a good understanding to RTE
+
+Conclusion and Summary
+4:53
+In this lecture we will see a quick summary of what we learnt so far and review the advantages of Autosar as well based on our live example
+
+Requirements
+Will be an added advantage if we have Basic Knowledge on Embedded software development
+Note: If we are completely new to embedded programming then the terms explained here might be difficult to grasp as it all relates to real time automotive examples. I would request your patience incase as understanding all at the first place would be hard. Please use the Q&A section to bring up your queries and i will be answer them for you.
+Description
+Autosar is a demanding standard in the Automotive Industry and it has become a must know knowledge nowadays.
+
+In this course we will be looking from the very basics of Autosar and we will go step by step with understanding each and every concept of Autosar Architecture and finally we will have a demo session on how to design an Autosar software with a live use-case. This course covers all categories of audience since we start the explanation form the very basics and we go on step by step to the advanced level.
+
+What is covered in this course ?
+
+End to End overview on the complete Autosar Architecture and its layers are covered
+
+Indepth on entire Application Software layer development (ASW) + complete demo
+
+Indpeth theory on complete RTE layer + partial demo
+
+Overview on all BSW layers with indepth only on MCAL and ECU Abstraction Layer + demo
+
+What is not covered ?
+
+Indepth on the BSW layers like COM Stack, MEM Stack, Diagnostic stack are not covered as they are separate specialisation topics
+
+However the basics on what these layers are, is explained.
+
+Theory:
+
+The theoretical session is for the first 2 hours where we will learn the Autosar terms and concepts in a detailed manner with short use-cases taken from the live automotive applications. The theory will cover complete ASW layer, complete RTE layer and BSW overview
+
+Demo:
+
+The demo will be covered with every tags explained in the arxml configuration that is part of the use-case and on how to write the C Code based on the designed configurations. We will use Notepad++ and simple xml editor for this so we could also try out the demo easily. The demo will have a mixture of short theories as well where we will explain the approach for designing the software which will help us to have a better understanding while writing our code. Demo covers complete ASW development, MCAL & ECU abstraction development from BSW layer and RTE Code.
+
+By the end of the course we will have a good learning on Autosar and we will be able to develop an Autosar software from scratch.
+
+Free Preview is enabled for the below theory lectures.
+
+Section-4    Lecture-10  (Sender Receiver Interface)
+
+Section-5    Lecture- 13 (Compositions and Connectors)
+
+Update: Auto generated English captions that was misleading is manually overwritten with proper captions.
+
+Who this course is for:
+Embedded Software developers in Automotive industry who would like to use Autosar Architecture
+Students and Job seekers who are willing to learn Autosar and work in automotive domain
