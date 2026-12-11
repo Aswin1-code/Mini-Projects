@@ -1,0 +1,4 @@
+*.py linguist-detectable=false
+*.ipynb linguist-detectable=false
+*.pptx linguist-detectable=false
+*.html linguist-detectable=false

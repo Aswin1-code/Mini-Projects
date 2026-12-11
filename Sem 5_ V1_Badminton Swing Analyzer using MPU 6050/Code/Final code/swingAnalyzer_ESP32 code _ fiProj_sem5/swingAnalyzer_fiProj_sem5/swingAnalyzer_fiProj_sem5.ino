@@ -5,7 +5,7 @@
 #include <math.h>
 
 MPU6050 mpu;
-
+// wifi part 
 // ======== Wi-Fi AP ========
 const char* ssid = "ESP32_Swing";
 const char* password = "12345678";
